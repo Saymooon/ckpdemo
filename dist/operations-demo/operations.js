@@ -17,7 +17,7 @@ const Operations = (() => {
   const duration = hours => {
     const minutes = Math.round(hours * 60);
     const abs = Math.abs(minutes);
-    return (minutes < 0 ? '−' : '') + Math.floor(abs / 60) + '시간 ' + (abs % 60) + '분';
+    return (abs >= 60 ? Math.floor(abs / 60) + '시간 ' : '') + (abs % 60) + '분';
   };
   const sequenceText = rows => rows.map(order => order.id.replace('order-', '')).join(' → ');
   const weekAll = (start = 0, minutes = 1440) =>
@@ -371,7 +371,8 @@ const Operations = (() => {
       const annual = overtimeSaved * costs.overtimeHour * costs.annualRuns;
       const payback = added === 0 ? '—' : annual > 0 ? (added * costs.perMachine / annual).toFixed(1) + '년' : '회수 불가';
       values.push([added ? '+' + added + '대' : '기존 40대', date(result.end),
-        added ? duration(savedHours) : '—', onTime(result), payback, applyButton(() => show(s, rows))]);
+        added ? duration(savedHours) + (savedHours < 0 ? ' 늦음' : '') : '—',
+        onTime(result), payback, applyButton(() => show(s, rows))]);
     }
     buttons(['설비', '완료', '단축', '납기', '회수 기간', ''], values);
     setResult('동일 주문·순서·근무표에서 0–3대 증설 비교');
