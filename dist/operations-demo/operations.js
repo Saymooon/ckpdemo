@@ -6,7 +6,6 @@ const Operations = (() => {
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
   const BASE_COUNT = FlowLayout.injection.length;
   const CANDIDATE_COUNT = 3;
-  const costs = { perMachine: 30000000, overtimeHour: 100000, annualRuns: 100 };
   const date = value => new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit',
     minute: '2-digit', hourCycle: 'h23'
@@ -94,22 +93,6 @@ const Operations = (() => {
     btn.textContent = label;
     btn.onclick = action;
     return btn;
-  }
-  function resultNote(message) {
-    const p = document.createElement('p');
-    p.className = 'ops-note';
-    p.textContent = message;
-    $('scenario-result').append(p);
-  }
-  function assumptions(message) {
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = '시연 비용 가정';
-    const body = document.createElement('p');
-    body.className = 'ops-note';
-    body.textContent = message;
-    details.append(summary, body);
-    $('scenario-result').append(details);
   }
   function clearResults() {
     $('scenario-result').replaceChildren();
@@ -403,84 +386,6 @@ const Operations = (() => {
     ]));
     setResult('이 순서의 최소 검사·출하 처리량은 ' + low.toLocaleString('ko-KR') + '족/h입니다.');
   }
-  async function minimumMachines() {
-    const { rows, config: base } = get();
-    const chosen = structuredClone(settings);
-    chosen.added = [];
-    chosen.down = [];
-    if (stamp(chosen.until) <= stamp(chosen.from)) throw Error('정지·복구 시각을 먼저 설정하세요.');
-    let lastFailure;
-    for (let count = 0; count <= BASE_COUNT; count++) {
-      const s = { ...chosen, down: Array.from({ length: BASE_COUNT - count }, (_, i) => count + i) };
-      const result = simulate(rows, base, s);
-      const item = { count, s, result };
-      if (usable(result)) {
-        setResult('이 시간대에 기존 프레스 최소 ' + count + '대 가동');
-        buttons(['정지 구간 가동', '납기 준수', ''], [lastFailure, item].filter(Boolean).map(entry => [
-          entry.count + '대', onTime(entry.result), applyButton(() => show(entry.s, rows))
-        ]));
-        resultNote(date(stamp(chosen.from)) + ' ~ ' + date(stamp(chosen.until)) + ' · 번호가 큰 설비부터 정지');
-        return;
-      }
-      lastFailure = item;
-      if (count % 4 === 0) await frame();
-    }
-    setResult('현재 순서와 근무표에서는 40대를 가동해도 모든 납기를 지킬 수 없습니다.');
-  }
-  async function minimumShift() {
-    const { rows, config: base } = get();
-    const day = Number($('shorten-day').value);
-    const chosen = { ...settings, down: [], added: [] };
-    const baseline = simulate(rows, base, chosen);
-    if (!usable(baseline)) {
-      setResult('정상 설비와 현재 근무표에서 먼저 모든 납기를 지킬 주문 순서를 적용하세요.');
-      return;
-    }
-    const original = chosen.week[day].minutes;
-    let lastFailure;
-    for (let minutes = 0; minutes <= original; minutes += 15) {
-      const week = structuredClone(chosen.week);
-      week[day].minutes = minutes;
-      if (!week.some(shift => shift.minutes)) continue;
-      const s = { ...chosen, week };
-      const result = simulate(rows, base, s);
-      const item = { s, result, minutes };
-      if (usable(result)) {
-        setResult(DAY_NAMES[day] + '요일 근무를 최대 ' + duration((original - minutes) / 60) + ' 단축');
-        buttons(['근무시간', '납기 준수', ''], [lastFailure, item].filter(Boolean).map(entry => [
-          duration(entry.minutes / 60), onTime(entry.result), applyButton(() => show(entry.s, rows))
-        ]));
-        resultNote('15분 단위 · 기존 40대 정상 가동 · 같은 투입 순서');
-        return;
-      }
-      lastFailure = item;
-      if (minutes % 120 === 0) await frame();
-    }
-  }
-  function compareInvestment() {
-    const { rows, config: base } = get();
-    const chosen = { ...settings, down: [], added: [] };
-    const baseline = simulate(rows, base, chosen);
-    const modelOvertime = result => FlowCalendar.laborHours(result.workWindows, result.start, result.end).overtime;
-    const initialOvertime = modelOvertime(baseline);
-    const values = [];
-    for (let added = 0; added <= CANDIDATE_COUNT; added++) {
-      const s = { ...chosen, added: Array.from({ length: added }, (_, i) => BASE_COUNT + i) };
-      const result = added ? simulate(rows, base, s) : baseline;
-      const savedHours = (baseline.end - result.end) / FlowModel.H;
-      const overtimeSaved = Math.max(0, initialOvertime - modelOvertime(result));
-      const annual = overtimeSaved * costs.overtimeHour * costs.annualRuns;
-      const payback = added === 0 ? '—' : annual > 0 ? (added * costs.perMachine / annual).toFixed(1) + '년' : '회수 불가';
-      values.push([added ? '+' + added + '대' : '기존 40대', date(result.end),
-        added ? duration(savedHours) + (savedHours < 0 ? ' 늦음' : '') : '—',
-        onTime(result), payback, applyButton(() => show(s, rows))]);
-    }
-    buttons(['설비', '완료', '단축', '납기', '회수 기간', ''], values);
-    setResult('동일 주문·순서·근무표에서 0–3대 증설 비교');
-    assumptions('대당 3,000만원 · 팀 잔업 1시간당 10만원 · 연 100회. 06:00–22:00 외 시간은 전체 작업 완료까지 근무하는 것으로 가정하며, 회수 기간은 잔업비 절감만 반영합니다.');
-    resultNote('신규 가동 ' + date(stamp(chosen.newFrom)) + ' · 기존 설비는 정상 가동');
-  }
-
   let running = false;
   async function run(action) {
     if (running) return;
@@ -516,8 +421,6 @@ const Operations = (() => {
     };
     fmtSelect($('priority-order'), get().rows.map(row => [row.id, '주문 ' + row.id.replace('order-', '')]));
     $('priority-order').value = 'order-5';
-    fmtSelect($('shorten-day'), DAY_ORDER.map(day => [String(day), DAY_NAMES[day] + '요일']));
-    $('shorten-day').value = '1';
     $('scenario-tabs').onclick = event => {
       const target = event.target.closest('[data-scenario]')?.dataset.scenario;
       if (!target || target === scenario || running) return;
@@ -540,15 +443,6 @@ const Operations = (() => {
     };
     $('search-orders').onclick = () => run(searchOrders);
     $('find-pack').onclick = () => run(minimumPack);
-    $('min-machines').onclick = () => run(minimumMachines);
-    $('min-shift').onclick = () => run(minimumShift);
-    $('apply-reference').onclick = () => {
-      const { initial } = get();
-      clearResults();
-      show(defaults(), [2, 3, 5, 6, 4, 1].map(i => initial[i - 1]), { waitHours: 1, packRate: 1500 });
-      setResult('검증 기준안 · 설비 40대 정상 · 24시간 가동');
-    };
-    $('compare-investment').onclick = () => run(compareInvestment);
     $('edit-shifts').onclick = () => openDialog('week');
     $('edit-machines').onclick = $('investment-machines').onclick = () => openDialog('equipment');
     $('close-operations').onclick = () => $('operations-dialog').close();
