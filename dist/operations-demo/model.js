@@ -12,7 +12,7 @@ function simulate(plan,c){validate(plan,c);let lots=[],seq=0,setupEvents=[];plan
  const batches=c.toolChanges?p.batches:[{qty:p.qty}];
  if(c.toolChanges&&(!p.mold||!p.colorKey||!Array.isArray(batches)||batches.some(b=>!b.size||!Number.isInteger(b.qty)||b.qty<=0)||batches.reduce((n,b)=>n+b.qty,0)!==p.qty))throw Error('주문별 금형·색상·사이즈 수량을 확인하세요.');
  if(lots.length+batches.reduce((n,b)=>n+Math.ceil(b.qty/c.lotSize),0)>20000)throw Error('사이즈별 이송 로트가 20,000개를 넘습니다.');
- for(const b of batches)for(let q=b.qty;q>0;q-=c.lotSize)lots.push({order:i,id:seq++,qty:Math.min(q,c.lotSize),size:b.size,mold:p.mold,colorKey:p.colorKey,release:stamp(p.release),due:stamp(p.due),stages:[]});
+ for(const b of batches)for(let q=b.qty;q>0;q-=c.lotSize)lots.push({order:i,id:seq++,qty:Math.min(q,c.lotSize),assignedMachine:p.assignedMachine,size:b.size,mold:p.mold,colorKey:p.colorKey,release:stamp(p.release),due:stamp(p.due),stages:[]});
 });// Preserve input order even when release dates differ; wait for the next selected order.
 lots.sort((a,b)=>a.order-b.order||a.id-b.id);
 const workWindows = c.week ? calendar.build(Math.min(...lots.map(l => l.release)), c.week) : null;
@@ -41,6 +41,7 @@ if(c.toolChanges){
  for(const l of lots){
   const pair=l.mold+'|'+l.size;let best=null;
   for(let m=0;m<machines.length;m++)for(let side=0;side<2;side++){
+   if(c.dispatchPolicy==='campaign'&&l.assignedMachine!==undefined&&machines[m].index!==l.assignedMachine)continue;
    const machine=machines[m],slot=machine.sides[side],colorChanged=machine.color!==null&&machine.color!==l.colorKey,moldChanged=slot.pair!==null&&slot.pair!==pair;
    let ready=Math.max(l.release,slot.end,colorChanged?Math.max(...machine.sides.map(s=>s.end)):-Infinity);
    const colorSetup=colorChanged?perform(ready,c.colorChangeMinutes/60,machine.windows):null;
@@ -49,7 +50,7 @@ if(c.toolChanges){
    const moldSetup=moldChanged?perform(ready,c.moldChangeMinutes/60,machine.windows):null;
    if(moldChanged&&!moldSetup)continue;
    if(moldSetup)ready=moldSetup.end;
-   const stage=perform(Math.max(ready,priorityStart),l.qty/rate,machine.windows);
+   const stage=perform(Math.max(ready,c.dispatchPolicy==='campaign'?-Infinity:priorityStart),l.qty/rate,machine.windows);
    if(!stage)continue;
    const start=stage.start,cost=(colorChanged?c.colorChangeMinutes*20:0)+(moldChanged?c.moldChangeMinutes*10:0);
    if(!best||start<best.start-EPS||(Math.abs(start-best.start)<EPS&&cost<best.cost))best={m,side,start,cost,colorSetup,moldSetup,stage};

@@ -1,9 +1,9 @@
 'use strict';
 const $=s=>document.querySelector(s),D=FLOW_DATA,M=FlowModel,scene=new FlowScene($('#scene'));const demoPlan=D.plan;let plan=structuredClone(demoPlan),inputPlan=structuredClone(demoPlan),result,now,playing=false,last=0,raf=0;
 const fmt=n=>Math.round(n).toLocaleString('ko-KR'),date=n=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(n));
-let importedMode=null;
+let importedMode=null,dispatchPolicy=null,groupComparison=null;
 const observed=D.observedRates,observedHours=observed.productionDays*observed.hoursPerDay;
-function config(){return{moldInventoryMode:"unlimited",toolChanges:importedMode!=="capacity-lower-bound",colorChangeMinutes:D.setup.colorMinutes,moldChangeMinutes:D.setup.moldMinutes,startHour:6,shiftHours:24,sundayOff:false,injectionRate:observed.injectionQty/observedHours,uvRate:observed.uvQty/observedHours,packRate:+$('#packRate').value,waitHours:+$('#wait').value,lotSize:100,uvMachines:FlowLayout.uv.length,...Operations.config()};}
+function config(){return{dispatchPolicy,moldInventoryMode:"unlimited",toolChanges:importedMode!=="capacity-lower-bound",colorChangeMinutes:D.setup.colorMinutes,moldChangeMinutes:D.setup.moldMinutes,startHour:6,shiftHours:24,sundayOff:false,injectionRate:observed.injectionQty/observedHours,uvRate:observed.uvQty/observedHours,packRate:+$('#packRate').value,waitHours:+$('#wait').value,lotSize:100,uvMachines:FlowLayout.uv.length,...Operations.config()};}
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';setTimeout(()=>$('#toast').style.display='none',2600)}
 function pause(){playing=false;$('#play').textContent='▶';$('#play').setAttribute('aria-label','시간 재생');cancelAnimationFrame(raf)}
 function marginLabel(o){const mins=Math.abs(Math.floor(o.dueTime/60000)-Math.floor(o.end/60000));if(!mins)return o.end===o.dueTime?'납기 시각에 완료':`1분 미만 ${o.end<o.dueTime?'빠름':'지연'}`;const h=Math.floor(mins/60),m=mins%60;return `${h?h+'시간 ':''}${m?m+'분 ':''}${o.end<=o.dueTime?'빠름':'지연'}`;}
@@ -60,15 +60,46 @@ $('#planFile').onchange=async e=>{
   const payload=JSON.parse(await file.text()),rows=payload.plan;
   const mode=payload.mode||'full';
   if(!['full','capacity-lower-bound'].includes(mode))throw Error('지원하지 않는 실행 모드입니다.');
-  const candidate={...config(),toolChanges:mode!=='capacity-lower-bound',waitHours:1,packRate:1500,injectionMachines:40,baseInjectionMachines:40,uvMachines:8,machines:Array.from({length:40},(_,index)=>({index})),week:Array.from({length:7},()=>({start:0,minutes:1440}))};
+  const policy=payload.dispatchPolicy==='campaign'?'campaign':null;
+  const candidate={...config(),dispatchPolicy:policy,toolChanges:mode!=='capacity-lower-bound',waitHours:1,packRate:1500,injectionMachines:40,baseInjectionMachines:40,uvMachines:8,machines:Array.from({length:40},(_,index)=>({index})),week:Array.from({length:7},()=>({start:0,minutes:1440}))};
   M.simulate(rows,candidate);
   Operations.reset();
-  importedMode=mode;plan=structuredClone(rows);inputPlan=structuredClone(rows);
+  dispatchPolicy=policy;groupComparison=null;$('#groupResults').replaceChildren();importedMode=mode;plan=structuredClone(rows);inputPlan=structuredClone(rows);
   Operations.clearResults();
   $('.start-value').textContent=date(M.stamp(rows[0].release))+' KST';
   $('#importStatus').textContent=`${file.name} · 생산 작업 ${rows.length}건 · 공정 수량 ${fmt(rows.reduce((n,r)=>n+r.qty,0))} · `+(mode==='capacity-lower-bound'?'교체시간·금형 제약 제외 하한 검증. 정밀 생산계획이 아닙니다.':'금형·색상 교체 반영')+(payload.moldSizeBasis==='distinct-shoe-size'?' · 신발 사이즈별 별도 금형 가정':'')+' · 불러오기 기준: 프레스 40대·UV 8대·24시간';
   compute();
  }catch(err){toast('불러오기 실패: '+err.message)}finally{e.target.value='';}
+};
+function comparisonLine(label,r){
+ const p=document.createElement('p');
+ p.textContent=`${label} · 완료 ${date(r.end)} · 색상 ${r.toolStats.colorChanges}회 · 금형 ${r.toolStats.moldChanges}회`;
+ return p;
+}
+$('#compareGrouping').onclick=async()=>{
+ const button=$('#compareGrouping'),panel=$('#groupResults');
+ button.disabled=true;pause();panel.replaceChildren();
+ try{
+  const c=config();if(!c.toolChanges)throw Error('교체시간을 반영하는 전체 입력에서 비교해 주세요.');
+  if(c.machines.length!==40||c.machines.some(m=>m.downFrom!==undefined||m.availableFrom!==undefined)||c.week.some(d=>d.minutes!==1440))throw Error('묶음 비교는 프레스 40대·UV 8대·24시간·정비 없음 조건에서 지원합니다. 최초 계획으로 설정을 복원해 주세요.');
+  const source=structuredClone(groupComparison?.source||plan);
+  if(!groupComparison&&dispatchPolicy==='campaign')throw Error('비교하려면 묶기 전 주문 입력 파일을 먼저 불러와 주세요.');
+  const baseline=M.simulate(source,{...c,dispatchPolicy:null});let best=null;
+  const intro=document.createElement('p');intro.textContent='1. 같은 재질·색상·금형·사이즈 물량 합산 → 2. 묶음 크기 비교 → 3. 설비별 연속 생산 배정';panel.append(intro,comparisonLine('기존 배정',baseline));
+  const status=document.createElement('p');status.setAttribute('role','status');panel.append(status);
+  for(const target of [600,900,1200,1600,2400]){
+   status.textContent=`묶음 크기 ${fmt(target)} 비교 중…`;await new Promise(resolve=>setTimeout(resolve,20));
+   const rows=FlowGrouping.build(source,c,target),r=M.simulate(rows,{...c,dispatchPolicy:'campaign'});
+   panel.append(comparisonLine(`묶음 ${fmt(target)}`,r));if(!best||r.end<best.end)best=r;
+  }
+  groupComparison={source,baseline,best};
+  const due=Math.min(...source.map(o=>M.stamp(o.due))),ok=best.orders.every(o=>o.onTime);
+  status.textContent=ok?`전체 작업 납기 준수 · 공통 납기 대비 ${((due-best.end)/M.H).toFixed(1)}시간 여유`:'이번 후보에서 전량 납기 준수 계획을 찾지 못했습니다.';
+  const note=document.createElement('small');note.textContent='순서뿐 아니라 설비 배정도 바꾼 결과입니다. 최초 장착 0분·금형 무제한·관측 평균속도 가정을 유지합니다. 입력에서 제외한 부품은 이 결과에 포함되지 않습니다.';panel.append(note);
+  for(const [label,rows,policy] of [['기존 배정 보기',source,null],['묶음 생산 적용·재생',best.plan,'campaign']]){
+   const b=document.createElement('button');b.className='wide';b.textContent=label;b.onclick=()=>{pause();plan=structuredClone(rows);dispatchPolicy=policy;Operations.clearResults();compute();$('#importStatus').textContent=policy?'설비별 묶음 생산 적용 · 주문·사이즈별 수량 배분 유지':'기존 주문 순서·배정으로 복원';if(policy)$('#play').click();};panel.append(b);
+  }
+ }catch(err){const p=document.createElement('p');p.textContent=err.message;panel.append(p);}finally{button.disabled=false;}
 };
 $('#evidenceButton').onclick=()=>window.open('evidence.html','_blank');
 // Pointer-based drag handle supports mouse, pen and touch without dragging input text.
@@ -100,6 +131,7 @@ Operations.init({
  scene,
  get:()=>({ rows:structuredClone(plan), initial:structuredClone(inputPlan), config:config() }),
  apply:(rows,{ packRate, waitHours }={})=>{
+  dispatchPolicy=rows.every(p=>Number.isInteger(p.assignedMachine))?'campaign':null;
   plan=structuredClone(rows);
   if(packRate!==undefined) $('#packRate').value=packRate;
   if(waitHours!==undefined) $('#wait').value=waitHours;
