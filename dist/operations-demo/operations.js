@@ -15,7 +15,7 @@ const Operations = (() => {
     Array.from({ length: 7 }, () => ({ start, minutes }));
   const defaults = () => ({
     week: weekAll(), down: [], added: [],
-    from: '2026-06-01T14:00', until: '2026-06-01T18:00', newFrom: '2026-06-01T06:00'
+    from: '2026-06-01T06:00', until: '2026-06-02T18:00', newFrom: '2026-06-01T06:00'
   });
   let scenario = 'sequence', settings = defaults(), draft, selected, get, apply, scene;
   let equipmentDrag;
