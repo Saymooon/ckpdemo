@@ -1,8 +1,9 @@
 'use strict';
 const $=s=>document.querySelector(s),D=FLOW_DATA,M=FlowModel,scene=new FlowScene($('#scene'));const demoPlan=D.plan;let plan=structuredClone(demoPlan),inputPlan=structuredClone(demoPlan),result,now,playing=false,last=0,raf=0;
 const fmt=n=>Math.round(n).toLocaleString('ko-KR'),date=n=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(n));
+let importedMode=null;
 const observed=D.observedRates,observedHours=observed.productionDays*observed.hoursPerDay;
-function config(){return{moldInventoryMode:"unlimited",toolChanges:true,colorChangeMinutes:D.setup.colorMinutes,moldChangeMinutes:D.setup.moldMinutes,startHour:6,shiftHours:24,sundayOff:false,injectionRate:observed.injectionQty/observedHours,uvRate:observed.uvQty/observedHours,packRate:+$('#packRate').value,waitHours:+$('#wait').value,lotSize:100,uvMachines:FlowLayout.uv.length,...Operations.config()};}
+function config(){return{moldInventoryMode:"unlimited",toolChanges:importedMode!=="capacity-lower-bound",colorChangeMinutes:D.setup.colorMinutes,moldChangeMinutes:D.setup.moldMinutes,startHour:6,shiftHours:24,sundayOff:false,injectionRate:observed.injectionQty/observedHours,uvRate:observed.uvQty/observedHours,packRate:+$('#packRate').value,waitHours:+$('#wait').value,lotSize:100,uvMachines:FlowLayout.uv.length,...Operations.config()};}
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';setTimeout(()=>$('#toast').style.display='none',2600)}
 function pause(){playing=false;$('#play').textContent='▶';$('#play').setAttribute('aria-label','시간 재생');cancelAnimationFrame(raf)}
 function marginLabel(o){const mins=Math.abs(Math.floor(o.dueTime/60000)-Math.floor(o.end/60000));if(!mins)return o.end===o.dueTime?'납기 시각에 완료':`1분 미만 ${o.end<o.dueTime?'빠름':'지연'}`;const h=Math.floor(mins/60),m=mins%60;return `${h?h+'시간 ':''}${m?m+'분 ':''}${o.end<=o.dueTime?'빠름':'지연'}`;}
@@ -51,6 +52,24 @@ function sequence(kind){const rows=structuredClone(inputPlan);if(kind==='edd')ro
 $("#base").onclick=()=>Operations.reset();
 
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.matches('input,button,select,textarea')&&!document.querySelector('dialog[open]')){e.preventDefault();$('#play').click()}});
+// Import stays in this browser; no production data is uploaded.
+$('#importPlan').onclick=()=>$('#planFile').click();
+$('#planFile').onchange=async e=>{
+ try{
+  const file=e.target.files[0];if(!file)return;
+  const payload=JSON.parse(await file.text()),rows=payload.plan;
+  const mode=payload.mode||'full';
+  if(!['full','capacity-lower-bound'].includes(mode))throw Error('지원하지 않는 실행 모드입니다.');
+  const candidate={...config(),toolChanges:mode!=='capacity-lower-bound',waitHours:1,packRate:1500,injectionMachines:40,baseInjectionMachines:40,uvMachines:8,machines:Array.from({length:40},(_,index)=>({index})),week:Array.from({length:7},()=>({start:0,minutes:1440}))};
+  M.simulate(rows,candidate);
+  Operations.reset();
+  importedMode=mode;plan=structuredClone(rows);inputPlan=structuredClone(rows);
+  Operations.clearResults();
+  $('.start-value').textContent=date(M.stamp(rows[0].release))+' KST';
+  $('#importStatus').textContent=`${file.name} · 생산 작업 ${rows.length}건 · 공정 수량 ${fmt(rows.reduce((n,r)=>n+r.qty,0))} · `+(mode==='capacity-lower-bound'?'교체시간·금형 제약 제외 하한 검증. 정밀 생산계획이 아닙니다.':'금형·색상 교체 반영')+(payload.moldSizeBasis==='distinct-shoe-size'?' · 신발 사이즈별 별도 금형 가정':'')+' · 불러오기 기준: 프레스 40대·UV 8대·24시간';
+  compute();
+ }catch(err){toast('불러오기 실패: '+err.message)}finally{e.target.value='';}
+};
 $('#evidenceButton').onclick=()=>window.open('evidence.html','_blank');
 // Pointer-based drag handle supports mouse, pen and touch without dragging input text.
 function attachOrderDrag(handle,tr){
