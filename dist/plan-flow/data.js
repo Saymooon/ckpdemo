@@ -593,6 +593,18 @@ window.FLOW_DATA={
       "sourceOrderId": "order-5"
     }
   ],
+  "observedRates": {
+    "source": "ckp_free / OCI.MSPD_PCARD_RESULT",
+    "periodStart": "2026-06-01",
+    "periodEnd": "2026-06-28",
+    "productionDays": 23,
+    "hoursPerDay": 24,
+    "injectionQty": 700088,
+    "uvQty": 696824,
+    "injectionMachines": 40,
+    "uvMachines": 8,
+    "basis": "Matched IP flow; repeated identical production events collapsed; observed throughput, not rated capacity"
+  },
   "injectionDaily": [
     43361,
     37809,
