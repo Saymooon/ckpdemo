@@ -105,5 +105,3 @@
 #legend .legend-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;max-height:160px;overflow:auto;padding:10px 4px;}
 #legend .legend-list span{font-size:11px;white-space:nowrap;}#legend i{flex-shrink:0;}
 #legend .legend-list small{grid-column:1/-1;color:var(--muted);}
-.order-pagination{display:flex;align-items:center;gap:6px;padding:10px 0;position:sticky;top:0;background:#fafbf7;z-index:2;font-size:12px;}
-.order-pagination span{flex:1;}.order-pagination button{padding:5px 8px;}.order-pagination button:disabled{opacity:.4;}

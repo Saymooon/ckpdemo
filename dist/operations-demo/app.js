@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s),D=FLOW_DATA,M=FlowModel,scene=new FlowScene($('#scene'));const demoPlan=D.plan;let plan=structuredClone(demoPlan),inputPlan=structuredClone(demoPlan),result,now,playing=false,last=0,raf=0;
 const fmt=n=>Math.round(n).toLocaleString('ko-KR'),date=n=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(n));
-let importedMode=null,dispatchPolicy=null,orderPage=0;
+let importedMode=null,dispatchPolicy=null;
 let visibleOrderIndices=new Set();
 const observed=D.observedRates,observedHours=observed.productionDays*observed.hoursPerDay;
 function config(){return{dispatchPolicy,moldInventoryMode:"unlimited",toolChanges:importedMode!=="capacity-lower-bound",colorChangeMinutes:D.setup.colorMinutes,moldChangeMinutes:D.setup.moldMinutes,startHour:6,shiftHours:24,sundayOff:false,injectionRate:observed.injectionQty/observedHours,uvRate:observed.uvQty/observedHours,packRate:+$('#packRate').value,waitHours:+$('#wait').value,lotSize:100,uvMachines:FlowLayout.uv.length,...Operations.config()};}
@@ -36,22 +36,17 @@ function buildLegend(){
  for(const g of groups.values()){const span=document.createElement('span'),dot=document.createElement('i');dot.style.background=g.color;span.append(dot,document.createTextNode(g.label+(many?` · ${g.count}작업`:'')));list.append(span);}
  if(many){const note=document.createElement('small');note.textContent='모형의 구분색이며 실제 제품 색상이 아닙니다.';list.append(note);}
 }
-function buildOrderPage(){
+function buildOrderList(){
  const host=$('#orders');host.replaceChildren();visibleOrderIndices=new Set();
- const count=result.orders.length,pageSize=20,pages=Math.ceil(count/pageSize);orderPage=Math.max(0,Math.min(orderPage,pages-1));
- const nav=document.createElement('div');nav.className='order-pagination';
- const label=document.createElement('span');label.textContent=`생산 작업 ${orderPage*pageSize+1}–${Math.min(count,(orderPage+1)*pageSize)} / ${count}`;
- nav.append(label);
- if(pages>1)for(const [text,delta] of [['이전',-1],['다음',1]]){const b=document.createElement('button');b.textContent=text;b.disabled=orderPage+delta<0||orderPage+delta>=pages;b.onclick=()=>{orderPage+=delta;buildOrderPage();render();};nav.append(b);}
- host.append(nav);
+ const label=document.createElement('div');label.className='deadline-key';label.textContent=`생산 작업 ${result.orders.length}개`;host.append(label);
  const axisEnd=Math.max(result.end,...result.orders.map(o=>o.dueTime))+M.H*2;
- result.orders.slice(orderPage*pageSize,(orderPage+1)*pageSize).forEach((o,j)=>{const i=orderPage*pageSize+j;visibleOrderIndices.add(i);
+ result.orders.forEach((o,i)=>{visibleOrderIndices.add(i);
   const el=document.createElement('div');el.className='order';const row=document.createElement('div');row.className='order-head';const name=document.createElement('b');name.textContent=`${o.id.replace('order-','')}. ${o.name}`;const flag=document.createElement('span');flag.id='flag-'+i;row.append(name,flag);
   const target=document.createElement('small');target.textContent=`납기 ${date(o.dueTime)} · 수량 ${fmt(o.qty)} · ${o.colorName||''}`;const end=document.createElement('small');end.id='end-'+i;end.hidden=true;const current=document.createElement('small');current.id='done-'+i;el.append(row,target,end,deadlineChart(o,i,axisEnd),current);host.append(el);
  });
 }
 function compute(){try{const next=M.simulate(plan,config());pause();result=next;now=result.start;$('#verdict').dataset.phase='';$('#rates').textContent=`관측 평균 처리량 / h · IP ${fmt(result.config.injectionRate)} · UV ${fmt(result.config.uvRate)} · 출하 준비 ${fmt(result.config.packRate)} (계획 수량단위) · 동일속도 환산: IP 1대 ${(result.config.injectionRate/40).toFixed(1)}/h, UV 1대 ${(result.config.uvRate/8).toFixed(1)}/h`;
-orderPage=0;buildLegend();buildOrderPage();render();return true}catch(e){pause();$('#verdict').className='result late';$('#verdict').textContent='입력값 확인: '+e.message;toast('입력을 수정하면 다시 계산합니다.');return false}}
+buildLegend();buildOrderList();render();return true}catch(e){pause();$('#verdict').className='result late';$('#verdict').textContent='입력값 확인: '+e.message;toast('입력을 수정하면 다시 계산합니다.');return false}}
 function revealResult(){
  const finished=now>=result.end,phase=finished?'finished':now<=result.start?'ready':'running';
  const verdict=$('#verdict');
