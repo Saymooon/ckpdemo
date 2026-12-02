@@ -75,15 +75,6 @@ const Operations = (() => {
     apply(rows, overrides);
     summary();
   }
-  function show(s, rows = get().rows, overrides = {}) {
-    try {
-      commit(s, rows, overrides);
-      $('finish').click();
-      setResult('변경안을 적용했습니다.');
-    } catch (error) {
-      setResult(error.message);
-    }
-  }
 
   const machineLabel = index => 'IP ' + String(index + 1).padStart(2, '0');
   function canDragMachine(index) {
@@ -308,11 +299,6 @@ const Operations = (() => {
     for (const event of ['pointerup','pointercancel','lostpointercapture']) {
       window.addEventListener(event,finishEquipmentDrag);
     }
-    const fmtSelect = (select, options) => {
-      for (const [value, label] of options) select.add(new Option(label, value));
-    };
-    fmtSelect($('priority-order'), get().rows.map(row => [row.id, '주문 ' + row.id.replace('order-', '')]));
-    $('priority-order').value = 'order-5';
     $('scenario-tabs').onclick = event => {
       const target = event.target.closest('[data-scenario]')?.dataset.scenario;
       if (!target || target === scenario) return;
@@ -327,12 +313,6 @@ const Operations = (() => {
       clearResults();
       apply(previous?.rows || get().initial, { waitHours: previous?.waitHours ?? 1, packRate: previous?.packRate ?? 1500 });
       summary();
-    };
-    $('promote-order').onclick = () => {
-      const { rows } = get();
-      const first = rows.find(row => row.id === $('priority-order').value);
-      clearResults();
-      show(settings, [first, ...rows.filter(row => row !== first)]);
     };
     $('edit-shifts').onclick = () => openDialog('week');
     $('edit-machines').onclick = $('investment-machines').onclick = () => openDialog('equipment');
