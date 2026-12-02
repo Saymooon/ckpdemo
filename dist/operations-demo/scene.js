@@ -82,7 +82,7 @@ const L=FlowLayout;this.box(0,0,-12,980,540,12,'#d9e2d3');
 this.box(0,0,0,940,22,1,'#eef0de');
 for(const zone of L.zones){this.box(zone.x,zone.y,0,zone.w,zone.d,1,zone.id%2?'#e4eadd':'#d7e2d3');for(const offset of [-18,18])this.box(zone.x+offset,zone.y,2,8,170,5,'#bccbb9');this.text('ZONE '+zone.id,zone.x,zone.y>0?252:-255,0,11,'#687f64');}
 const ipBusy=new Map(),uvBusy=new Map();if(this.result)for(const l of this.result.lots){const st=FlowModel.state(l,this.time);if(st==='injection'&&FlowCalendar.active(l.stages[0].segments,this.time))ipBusy.set(l.stages[0].machine,l);if(st==='uv'&&FlowCalendar.active(l.stages[1].segments,this.time))uvBusy.set(l.stages[1].machine,l);}
-const lotColor=l=>colors[(this.result.plan[l.order].colorIndex??l.order)%colors.length];
+const lotColor=l=>this.result.plan[l.order].displayColor||colors[(this.result.plan[l.order].colorIndex??l.order)%colors.length];
 const changing=new Set((this.result?.setupEvents||[]).filter(e=>FlowCalendar.active(e.segments,this.time)).map(e=>e.machine));
 const specs=new Map((this.result?.config.machines||[]).map(spec=>[spec.index,spec]));
 if(showExpansion){

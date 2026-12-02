@@ -1,7 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s),D=FLOW_DATA,M=FlowModel,scene=new FlowScene($('#scene'));const demoPlan=D.plan;let plan=structuredClone(demoPlan),inputPlan=structuredClone(demoPlan),result,now,playing=false,last=0,raf=0;
 const fmt=n=>Math.round(n).toLocaleString('ko-KR'),date=n=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(n));
-let importedMode=null,dispatchPolicy=null,groupComparison=null;
+let importedMode=null,dispatchPolicy=null,groupComparison=null,orderPage=0;
+let visibleOrderIndices=new Set();
 const observed=D.observedRates,observedHours=observed.productionDays*observed.hoursPerDay;
 function config(){return{dispatchPolicy,moldInventoryMode:"unlimited",toolChanges:importedMode!=="capacity-lower-bound",colorChangeMinutes:D.setup.colorMinutes,moldChangeMinutes:D.setup.moldMinutes,startHour:6,shiftHours:24,sundayOff:false,injectionRate:observed.injectionQty/observedHours,uvRate:observed.uvQty/observedHours,packRate:+$('#packRate').value,waitHours:+$('#wait').value,lotSize:100,uvMachines:FlowLayout.uv.length,...Operations.config()};}
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';setTimeout(()=>$('#toast').style.display='none',2600)}
@@ -18,23 +19,50 @@ function deadlineChart(o,i,axisEnd){
  track.append(run,deadline);node.append(track);
  const margin=document.createElement('div');margin.className='date-margin';margin.id='margin-'+i;node.append(margin);return node;
 }
+function groupColor(key){
+ let hash=0;for(const char of key)hash=(Math.imul(hash,31)+char.charCodeAt(0))>>>0;
+ const h=(hash%360)/60,s=.42,l=.58,c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs(h%2-1)),m=l-c/2;
+ const rgb=h<1?[c,x,0]:h<2?[x,c,0]:h<3?[0,c,x]:h<4?[0,x,c]:h<5?[x,0,c]:[c,0,x];
+ return '#'+rgb.map(v=>Math.round((v+m)*255).toString(16).padStart(2,'0')).join('');
+}
+function buildLegend(){
+ const host=$('#legend');host.replaceChildren();const many=result.orders.length>12,groups=new Map();
+ result.orders.forEach((o,i)=>{const key=many?(o.colorKey||o.id):o.id,color=many?groupColor(key):FlowColors[(o.colorIndex??i)%FlowColors.length];
+  result.plan[i].displayColor=color;o.displayColor=color;
+  if(!groups.has(key))groups.set(key,{label:many?key:'주문 '+o.id.replace('order-',''),color,count:0});groups.get(key).count++;
+ });
+ let list=host;
+ if(many){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=`재질·색상 ${groups.size}그룹 · 작업 ${result.orders.length}개 — 범례 보기`;details.append(summary);list=document.createElement('div');list.className='legend-list';details.append(list);host.append(details);}
+ for(const g of groups.values()){const span=document.createElement('span'),dot=document.createElement('i');dot.style.background=g.color;span.append(dot,document.createTextNode(g.label+(many?` · ${g.count}작업`:'')));list.append(span);}
+ if(many){const note=document.createElement('small');note.textContent='모형의 구분색이며 실제 제품 색상이 아닙니다.';list.append(note);}
+}
+function buildOrderPage(){
+ const host=$('#orders');host.replaceChildren();visibleOrderIndices=new Set();
+ const count=result.orders.length,pageSize=20,pages=Math.ceil(count/pageSize);orderPage=Math.max(0,Math.min(orderPage,pages-1));
+ const nav=document.createElement('div');nav.className='order-pagination';
+ const label=document.createElement('span');label.textContent=`생산 작업 ${orderPage*pageSize+1}–${Math.min(count,(orderPage+1)*pageSize)} / ${count}`;
+ nav.append(label);
+ if(pages>1)for(const [text,delta] of [['이전',-1],['다음',1]]){const b=document.createElement('button');b.textContent=text;b.disabled=orderPage+delta<0||orderPage+delta>=pages;b.onclick=()=>{orderPage+=delta;buildOrderPage();render();};nav.append(b);}
+ host.append(nav);
+ const axisEnd=Math.max(result.end,...result.orders.map(o=>o.dueTime))+M.H*2;
+ result.orders.slice(orderPage*pageSize,(orderPage+1)*pageSize).forEach((o,j)=>{const i=orderPage*pageSize+j;visibleOrderIndices.add(i);
+  const el=document.createElement('div');el.className='order';const row=document.createElement('div');row.className='order-head';const name=document.createElement('b');name.textContent=`${o.id.replace('order-','')}. ${o.name}`;const flag=document.createElement('span');flag.id='flag-'+i;row.append(name,flag);
+  const target=document.createElement('small');target.textContent=`납기 ${date(o.dueTime)} · 수량 ${fmt(o.qty)} · ${o.colorName||''}`;const end=document.createElement('small');end.id='end-'+i;end.hidden=true;const current=document.createElement('small');current.id='done-'+i;el.append(row,target,end,deadlineChart(o,i,axisEnd),current);host.append(el);
+ });
+}
 function compute(){try{const next=M.simulate(plan,config());pause();result=next;now=result.start;$('#verdict').dataset.phase='';$('#rates').textContent=`관측 평균 처리량 / h · IP ${fmt(result.config.injectionRate)} · UV ${fmt(result.config.uvRate)} · 출하 준비 ${fmt(result.config.packRate)} (계획 수량단위) · 동일속도 환산: IP 1대 ${(result.config.injectionRate/40).toFixed(1)}/h, UV 1대 ${(result.config.uvRate/8).toFixed(1)}/h`;
-$('#orders').replaceChildren();const axisEnd=Math.max(result.end,...result.orders.map(o=>o.dueTime))+M.H*2;const axis=document.createElement('div');axis.className='deadline-key';axis.textContent=`┆ 납기`;$('#orders').append(axis);$('#legend').replaceChildren();result.orders.forEach((o,i)=>{const el=document.createElement('div');el.className='order';const row=document.createElement('div');row.className='order-head';const name=document.createElement('b');name.textContent=`${o.id.replace("order-", "")}. ${o.name}`;const flag=document.createElement('span');flag.id='flag-'+i;row.append(name,flag);const target=document.createElement('small');target.textContent=`납기 ${date(o.dueTime)} · 수량 ${fmt(o.qty)} · ${o.colorName||''}`;const end=document.createElement('small');end.id='end-'+i;end.hidden=true;const current=document.createElement('small');current.id='done-'+i;el.append(row,target,end,deadlineChart(o,i,axisEnd),current);$('#orders').append(el);const legend=document.createElement('span');const dot=document.createElement('i');dot.style.background=FlowColors[(o.colorIndex??i)%FlowColors.length];legend.append(dot,document.createTextNode('주문 '+o.id.replace('order-','')));$('#legend').append(legend)});render();return true}catch(e){pause();$('#verdict').className='result late';$('#verdict').textContent='입력값 확인: '+e.message;toast('입력을 수정하면 다시 계산합니다.');return false}}
+orderPage=0;buildLegend();buildOrderPage();render();return true}catch(e){pause();$('#verdict').className='result late';$('#verdict').textContent='입력값 확인: '+e.message;toast('입력을 수정하면 다시 계산합니다.');return false}}
 function revealResult(){
- const finished=now>=result.end,phase=finished?'finished':now<=result.start?'ready':'running';
- const verdict=$('#verdict');
+ const finished=now>=result.end,phase=finished?'finished':now<=result.start?'ready':'running',verdict=$('#verdict');
  if(verdict.dataset.phase!==phase){
-  verdict.dataset.phase=phase;verdict.replaceChildren();
-  const late=result.orders.filter(o=>!o.onTime).length;
-  verdict.className='result'+(finished&&late?' late':finished?'':' pending');
-  verdict.append(document.createTextNode(finished?(late?`${late}건 납기 미준수`:'모든 주문 납기 준수'):phase==='ready'?'시뮬레이션 준비 완료':'시뮬레이션 진행 중'));
-
-  $('.kpis').hidden=!finished;
-  $('#ontime').textContent=finished?`${result.orders.length-late} / ${result.orders.length}건`:'';
-  $('#maxlate').textContent=finished?Math.max(...result.orders.map(o=>o.lateHours)).toFixed(1)+'h':'';
+  verdict.dataset.phase=phase;verdict.replaceChildren();const late=result.orders.filter(o=>!o.onTime).length;
+  verdict.className='result'+(late?' late':'');
+  verdict.append(document.createTextNode(late?`예상 ${late}개 작업 납기 초과`:'모든 작업 납기 준수 예상'));
+  const detail=document.createElement('small');detail.textContent=`예상 완료 ${date(result.end)} · ${dispatchPolicy==='campaign'?'설비별 묶음 배정':'파일 순서·기존 배정'} · `+(finished?'재생 완료':phase==='ready'?'계산 완료 / 재생 대기':'과정 재생 중');verdict.append(detail);
+  $('.kpis').hidden=false;$('#ontime').textContent=`${result.orders.length-late} / ${result.orders.length}작업`;$('#maxlate').textContent=Math.max(...result.orders.map(o=>o.lateHours)).toFixed(1)+'h';
  }
 }
-function render(){revealResult();const s=M.snapshot(result,now),q=s.sums;$('#clock').textContent=date(now)+' KST';$('#progress').textContent=`완료 ${fmt(q.done)} / ${fmt(result.total)} · ${Math.round(q.done/result.total*100)}%`;$('#timeline').value=1000*(now-result.start)/(result.end-result.start||1);$('#buffer-wip').textContent=fmt(q.buffer);$('#uv-wip').textContent=fmt(q.uv);$('#uv-q').textContent='대기 '+fmt(q.uvQueue);$('#pack-wip').textContent=fmt(q.pack);$('#pack-q').textContent='대기 '+fmt(q.packQueue);s.done.forEach((n,i)=>{$('#done-'+i).textContent=`생산 진행 ${fmt(n)} / ${fmt(plan[i].qty)} · ${Math.round(n/plan[i].qty*100)}%`;const o=result.orders[i],chart=$('#chart-'+i),start=+chart.dataset.start,axisEnd=+chart.dataset.axisEnd;const cursor=Math.min(now,o.end),late=cursor>o.dueTime;const done=now>=o.end,flag=$('#flag-'+i),end=$('#end-'+i);flag.textContent=done?(o.onTime?'납기 준수':'납기 미준수'):now<start?'투입 대기':late?'납기 초과':'생산 중';flag.className=late?'late':done?'ok':'';end.hidden=!done;end.textContent=done?'IP 완료 '+date(o.end):'';const bar=$('#bar-'+i);bar.style.width=100*Math.max(0,cursor-start)/(axisEnd-result.start)+'%';bar.classList.toggle('overdue',late);const margin=$('#margin-'+i);margin.className='date-margin '+(late?'late':'ok');margin.textContent=now>=o.end?'완료 · '+marginLabel(o):now<start?'투입 대기':late?'생산 중 · 납기 초과':'생산 중 · 납기 이내';chart.setAttribute('aria-label',margin.textContent+', 완료 수량 '+fmt(n)+' / '+fmt(o.qty)+', 납기 '+date(o.dueTime))});const isActive=(l,n)=>FlowCalendar.active(l.stages[n].segments,now);
+function render(){revealResult();const s=M.snapshot(result,now),q=s.sums;$('#clock').textContent=date(now)+' KST';$('#progress').textContent=`완료 ${fmt(q.done)} / ${fmt(result.total)} · ${Math.round(q.done/result.total*100)}%`;$('#timeline').value=1000*(now-result.start)/(result.end-result.start||1);$('#buffer-wip').textContent=fmt(q.buffer);$('#uv-wip').textContent=fmt(q.uv);$('#uv-q').textContent='대기 '+fmt(q.uvQueue);$('#pack-wip').textContent=fmt(q.pack);$('#pack-q').textContent='대기 '+fmt(q.packQueue);s.done.forEach((n,i)=>{if(!visibleOrderIndices.has(i))return;$('#done-'+i).textContent=`생산 진행 ${fmt(n)} / ${fmt(plan[i].qty)} · ${Math.round(n/plan[i].qty*100)}%`;const o=result.orders[i],chart=$('#chart-'+i),start=+chart.dataset.start,axisEnd=+chart.dataset.axisEnd;const cursor=Math.min(now,o.end),late=cursor>o.dueTime;const done=now>=o.end,flag=$('#flag-'+i),end=$('#end-'+i);flag.textContent=done?(o.onTime?'납기 준수':'납기 미준수'):now<start?'투입 대기':late?'납기 초과':'생산 중';flag.className=late?'late':done?'ok':'';end.hidden=!done;end.textContent=done?'최종 완료 '+date(o.end):'';const bar=$('#bar-'+i);bar.style.width=100*Math.max(0,cursor-start)/(axisEnd-result.start)+'%';bar.classList.toggle('overdue',late);const margin=$('#margin-'+i);margin.className='date-margin '+(late?'late':'ok');margin.textContent=now>=o.end?'완료 · '+marginLabel(o):now<start?'투입 대기':late?'생산 중 · 납기 초과':'생산 중 · 납기 이내';chart.setAttribute('aria-label',margin.textContent+', 완료 수량 '+fmt(n)+' / '+fmt(o.qty)+', 납기 '+date(o.dueTime))});const isActive=(l,n)=>FlowCalendar.active(l.stages[n].segments,now);
 const ipActive=result.lots.filter(l=>isActive(l,0)),uvActive=result.lots.filter(l=>isActive(l,1));
 const activeQty=ipActive.reduce((sum,lot)=>sum+lot.qty,0),pausedQty=q.injection-activeQty;
 $('#ip-wip').textContent=fmt(activeQty);
@@ -67,7 +95,7 @@ $('#planFile').onchange=async e=>{
   dispatchPolicy=policy;groupComparison=null;$('#groupResults').replaceChildren();importedMode=mode;plan=structuredClone(rows);inputPlan=structuredClone(rows);
   Operations.clearResults();
   $('.start-value').textContent=date(M.stamp(rows[0].release))+' KST';
-  $('#importStatus').textContent=`${file.name} · 생산 작업 ${rows.length}건 · 공정 수량 ${fmt(rows.reduce((n,r)=>n+r.qty,0))} · `+(mode==='capacity-lower-bound'?'교체시간·금형 제약 제외 하한 검증. 정밀 생산계획이 아닙니다.':'금형·색상 교체 반영')+(payload.moldSizeBasis==='distinct-shoe-size'?' · 신발 사이즈별 별도 금형 가정':'')+' · 불러오기 기준: 프레스 40대·UV 8대·24시간';
+  $('#importStatus').textContent=`${file.name} · 생산 작업 ${rows.length}건 · 공정 수량 ${fmt(rows.reduce((n,r)=>n+r.qty,0))} · `+(mode==='capacity-lower-bound'?'교체시간·금형 제약 제외 하한 검증. 정밀 생산계획이 아닙니다.':'금형·색상 교체 반영')+(payload.moldSizeBasis==='distinct-shoe-size'?' · 신발 사이즈별 별도 금형 가정':'')+' · 파일 순서로 계산했습니다. 묶음 비교는 별도로 실행하세요. · 불러오기 기준: 프레스 40대·UV 8대·24시간';
   compute();
  }catch(err){toast('불러오기 실패: '+err.message)}finally{e.target.value='';}
 };
