@@ -94,7 +94,6 @@ $('#planFile').onchange=async e=>{
   dispatchPolicy=policy;importedMode=mode;plan=structuredClone(rows);inputPlan=structuredClone(rows);
   Operations.clearResults();
   $('.start-value').textContent=date(M.stamp(rows[0].release))+' KST';
-  $('#importStatus').textContent=`${file.name} · 생산 작업 ${rows.length}건 · 공정 수량 ${fmt(rows.reduce((n,r)=>n+r.qty,0))} · `+(mode==='capacity-lower-bound'?'교체시간·금형 제약 제외 하한 검증. 정밀 생산계획이 아닙니다.':'금형·색상 교체 반영')+(payload.moldSizeBasis==='distinct-shoe-size'?' · 신발 사이즈별 별도 금형 가정':'')+(payload.sourceFormat==='excel'?` · 원본 ${fmt(payload.rowCount)}행 / 주문 ${payload.parentOrderCount}건 / 수요 ${fmt(payload.customerQty)} · 엑셀 최초 등장 순서, 자동 최적화 없음`:' · 불러온 계획의 순서와 설비 배정으로 계산했습니다.')+' · 불러오기 기준: 프레스 40대·UV 8대·24시간';
   compute();
  }catch(err){toast('불러오기 실패: '+err.message)}finally{e.target.value='';}
 };
