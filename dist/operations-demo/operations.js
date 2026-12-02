@@ -26,14 +26,15 @@ const Operations = (() => {
     week: weekAll(), down: [], added: [],
     from: '2026-06-01T14:00', until: '2026-06-01T18:00', newFrom: '2026-06-01T06:00'
   });
-  let scenario = 'sequence', settings = defaults(), draft, selected, get, apply;
+  let scenario = 'sequence', settings = defaults(), draft, selected, get, apply, scene;
+  let equipmentDrag;
   const saved = new Map();
   const frame = () => new Promise(resolve => setTimeout(resolve, 0));
 
   // Scenario machines use logical positions beside the reference layout.
   const ip = FlowLayout.injection;
   for (let offset = 0; offset < CANDIDATE_COUNT; offset++) {
-    ip.push({ number: BASE_COUNT + 1 + offset, x: 105 + 50 * offset, y: 189 });
+    ip.push({ number: BASE_COUNT + 1 + offset, x: 443, y: 75 + 65 * offset });
   }
   const machineSpec = (s, index) => {
     const spec = { index };
@@ -60,6 +61,7 @@ const Operations = (() => {
     $('conditions-summary').textContent = '사출 ' + available + '대'
       + (settings.down.length ? ' · 정지 ' + settings.down.length + '대 설정' : '')
       + ' · 주 ' + hours.toLocaleString('ko-KR') + '시간';
+    renderEquipmentDock();
   }
 
   function buttons(labels, cells) {
@@ -81,7 +83,10 @@ const Operations = (() => {
         else td.textContent = value;
       });
     });
-    $('scenario-result').replaceChildren(table);
+    const scroll = document.createElement('div');
+    scroll.className = 'ops-table-scroll';
+    scroll.append(table);
+    $('scenario-result').replaceChildren(scroll);
   }
   function applyButton(action, label = '적용') {
     const btn = document.createElement('button');
@@ -136,6 +141,102 @@ const Operations = (() => {
     } catch (error) {
       setResult(error.message);
     }
+  }
+
+  const machineLabel = index => 'IP ' + String(index + 1).padStart(2, '0');
+  function canDragMachine(index) {
+    return !running && (index < BASE_COUNT ? scenario === 'availability' : scenario === 'investment');
+  }
+  function renderEquipmentDock() {
+    if (!scene) return;
+    const dock = $('scene-equipment');
+    const availability = scenario === 'availability';
+    dock.hidden = scenario === 'sequence';
+    dock.closest('.stage').classList.toggle('scene-editing', !dock.hidden);
+    dock.querySelector('[data-scene-drop="down"]').hidden = !availability;
+    dock.querySelector('[data-scene-drop="candidate"]').hidden = availability;
+    const pending = Array.from({length:CANDIDATE_COUNT}, (_,i) => BASE_COUNT + i)
+      .filter(index => !settings.added.includes(index));
+    for (const [id, indices, empty] of [
+      ['scene-down', settings.down, '프레스를 여기로 끌어 정지'],
+      ['scene-candidates', pending, '증설 프레스를 여기로 끌어 되돌리기']
+    ]) {
+      const list = $(id);
+      list.replaceChildren();
+      if (!indices.length) list.textContent = empty;
+      for (const index of indices) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'scene-machine';
+        chip.textContent = machineLabel(index);
+        chip.setAttribute('aria-label', machineLabel(index) + (index < BASE_COUNT ? ' 복귀' : ' 추가'));
+        chip.addEventListener('pointerdown', event => startEquipmentDrag(event, index, true));
+        chip.addEventListener('click', event => {
+          if (event.detail === 0 && canDragMachine(index)) changeSceneMachine(index, false);
+        });
+        list.append(chip);
+      }
+    }
+    scene.draw();
+  }
+  function changeSceneMachine(index, toDock) {
+    const next = structuredClone(settings);
+    if (index < BASE_COUNT) {
+      next.down = next.down.filter(id => id !== index);
+      if (toDock) next.down.push(index);
+      next.down.sort((a,b) => a-b);
+    } else {
+      next.added = next.added.filter(id => id !== index);
+      if (!toDock) next.added.push(index);
+      next.added.sort((a,b) => a-b);
+    }
+    try {
+      commit(next);
+      clearResults();
+      const action = index < BASE_COUNT ? (toDock ? '정지 설정' : '정상 가동') : (toDock ? '도입 후보로 이동' : '증설 반영');
+      const slot = index < BASE_COUNT && toDock ? ' · ' + date(stamp(next.from)) + ' ~ ' + date(stamp(next.until))
+        : index >= BASE_COUNT && !toDock ? ' · 가동 ' + date(stamp(next.newFrom)) : '';
+      setResult(machineLabel(index) + ' ' + action + slot);
+    } catch (error) {
+      setResult(error.message);
+    }
+  }
+  function startEquipmentDrag(event, index, fromDock = false) {
+    if (equipmentDrag || !event.isPrimary || event.button !== 0 || !canDragMachine(index)) return false;
+    if (!fromDock && settings.down.includes(index)) return false;
+    const source = event.currentTarget;
+    equipmentDrag = { index, fromDock, source, pointer:event.pointerId, x:event.clientX, y:event.clientY, moved:false };
+    source.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    return true;
+  }
+  function dropTarget(event, drag) {
+    const target = document.elementFromPoint(event.clientX,event.clientY);
+    if (drag.fromDock) return target === scene.canvas ? scene.canvas : null;
+    return target?.closest('[data-scene-drop="' + (drag.index < BASE_COUNT ? 'down' : 'candidate') + '"]');
+  }
+  function trackEquipmentDrag(event) {
+    const drag = equipmentDrag;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    if (!drag.moved && Math.hypot(event.clientX-drag.x,event.clientY-drag.y) < 5) return;
+    drag.moved = true;
+    const ghost = $('equipment-drag-ghost');
+    ghost.textContent = machineLabel(drag.index);
+    ghost.style.left = event.clientX + 'px';
+    ghost.style.top = event.clientY + 'px';
+    ghost.hidden = false;
+    const target = dropTarget(event,drag);
+    document.querySelector('.equipment-drop-ready')?.classList.remove('equipment-drop-ready');
+    target?.classList.add('equipment-drop-ready');
+  }
+  function finishEquipmentDrag(event) {
+    const drag = equipmentDrag;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const target = event.type === 'pointerup' && drag.moved ? dropTarget(event,drag) : null;
+    equipmentDrag = null;
+    $('equipment-drag-ghost').hidden = true;
+    document.querySelector('.equipment-drop-ready')?.classList.remove('equipment-drop-ready');
+    if (target) changeSceneMachine(drag.index, !drag.fromDock);
   }
 
   function clockLabel(minutes) {
@@ -400,7 +501,16 @@ const Operations = (() => {
   }
 
   function init(api) {
-    ({ get, apply } = api);
+    ({ get, apply, scene } = api);
+    scene.equipment = {
+      start: startEquipmentDrag,
+      canDrag: index => !settings.down.includes(index) && canDragMachine(index),
+      showBay: () => scenario === 'investment'
+    };
+    window.addEventListener('pointermove', trackEquipmentDrag);
+    for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+      window.addEventListener(event,finishEquipmentDrag);
+    }
     const fmtSelect = (select, options) => {
       for (const [value, label] of options) select.add(new Option(label, value));
     };

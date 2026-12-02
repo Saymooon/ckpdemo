@@ -75,6 +75,7 @@ for(const [id,type] of [['flowView','flow'],['layoutView','layout']])$('#'+id).o
 $('#layoutView').click();
 
 Operations.init({
+ scene,
  get:()=>({ rows:structuredClone(plan), initial:structuredClone(inputPlan), config:config() }),
  apply:(rows,{ packRate, waitHours }={})=>{
   plan=structuredClone(rows);

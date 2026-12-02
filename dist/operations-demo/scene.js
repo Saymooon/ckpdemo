@@ -1,6 +1,56 @@
 (function(){
 const colors=['#a99bd3','#83b5a0','#d9a171','#8fa7c7','#d499ac','#72a6ab'];
-class Scene{constructor(canvas){this.canvas=canvas;this.ctx=canvas.getContext('2d');this.yaw=-.22;this.top=false;this.zoom=1;this.time=0;this.drag=null;canvas.addEventListener('pointerdown',e=>{this.drag=e.clientX;canvas.setPointerCapture(e.pointerId)});canvas.addEventListener('pointermove',e=>{if(this.drag!==null){this.yaw+=(e.clientX-this.drag)*.005;this.drag=e.clientX;this.draw()}});canvas.addEventListener('pointerup',()=>this.drag=null);canvas.addEventListener('pointercancel',()=>this.drag=null);canvas.addEventListener('wheel',e=>{e.preventDefault();this.zoom=Math.max(.6,Math.min(1.65,this.zoom-e.deltaY*.001));this.draw()},{passive:false});new ResizeObserver(()=>this.draw()).observe(canvas)}
+class Scene{
+constructor(canvas){
+ this.canvas=canvas;
+ this.ctx=canvas.getContext('2d');
+ this.yaw=-.22;
+ this.top=false;
+ this.zoom=1;
+ this.time=0;
+ this.rotation=null;
+ this.presses=[];
+ canvas.addEventListener('pointerdown',event=>{
+  if(!event.isPrimary||event.button!==0)return;
+  const index=this.pressAt(event.clientX,event.clientY);
+  if(index!==undefined&&this.equipment?.start(event,index))return;
+  this.rotation={pointer:event.pointerId,x:event.clientX};
+  canvas.setPointerCapture(event.pointerId);
+ });
+ canvas.addEventListener('pointermove',event=>{
+  if(this.rotation?.pointer===event.pointerId){
+   this.yaw+=(event.clientX-this.rotation.x)*.005;
+   this.rotation.x=event.clientX;
+   this.draw();
+  }else if(event.pointerType==='mouse'){
+   const index=this.pressAt(event.clientX,event.clientY);
+   canvas.classList.toggle('over-press',index!==undefined&&!!this.equipment?.canDrag(index));
+  }
+ });
+ const stopRotation=event=>{if(this.rotation?.pointer===event.pointerId)this.rotation=null;};
+ canvas.addEventListener('pointerup',stopRotation);
+ canvas.addEventListener('pointercancel',stopRotation);
+ canvas.addEventListener('lostpointercapture',stopRotation);
+ canvas.addEventListener('wheel',event=>{
+  event.preventDefault();
+  this.zoom=Math.max(.6,Math.min(1.65,this.zoom-event.deltaY*.001));
+  this.draw();
+ },{passive:false});
+ new ResizeObserver(()=>this.draw()).observe(canvas);
+}
+pressAt(clientX,clientY){
+ const rect=this.canvas.getBoundingClientRect();
+ const x=clientX-rect.left,y=clientY-rect.top;
+ // Test frontmost presses first, using the projected body of each press.
+ for(const press of this.presses.slice().reverse()){
+  const corners=[];
+  for(const dx of [-19,19])for(const dy of [-24.5,24.5])for(const z of [2,34]){
+   corners.push(this.project(press.x+dx,press.y+dy,z));
+  }
+  if(x>=Math.min(...corners.map(p=>p[0]))&&x<=Math.max(...corners.map(p=>p[0]))
+   &&y>=Math.min(...corners.map(p=>p[1]))&&y<=Math.max(...corners.map(p=>p[1])))return press.index;
+ }
+}
 set(result,t){this.result=result;this.time=t;this.draw()}
 view(type){this.top=type==='top';if(type==='reset'){this.yaw=-.22;this.zoom=1;this.top=false}this.draw()}
 project(x,y,z){const c=Math.cos(this.yaw),s=Math.sin(this.yaw),xx=x*c-y*s,yy=x*s+y*c;return[this.w*.51+xx*this.scale,this.h*(this.top?.49:.52)+(yy*(this.top?.95:.48)-z*(this.top?.15:.90))*this.scale]}
@@ -18,8 +68,15 @@ const ipBusy=new Map(),uvBusy=new Map();if(this.result)for(const l of this.resul
 const lotColor=l=>colors[(this.result.plan[l.order].colorIndex??l.order)%colors.length];
 const changing=new Set((this.result?.setupEvents||[]).filter(e=>FlowCalendar.active(e.segments,this.time)).map(e=>e.machine));
 const specs=new Map((this.result?.config.machines||[]).map(spec=>[spec.index,spec]));
-const machines=[...L.injection.map((m,i)=>({ ...m,type:'IP',busy:ipBusy.get(i),changing:changing.has(i),spec:specs.get(i) })).filter(m=>m.spec&&((m.spec.availableFrom??-Infinity)<=this.time)),...L.uv.map((m,i)=>({...m,type:'UV',busy:uvBusy.get(i)}))].sort((a,b)=>(a.x*Math.sin(this.yaw)+a.y*Math.cos(this.yaw))-(b.x*Math.sin(this.yaw)+b.y*Math.cos(this.yaw)));
-for(const m of machines){const stopped=m.spec?.downFrom<=this.time&&this.time<m.spec?.downUntil;const color=stopped?'#d08475':m.changing?'#e7b24f':m.busy?lotColor(m.busy):(m.type==='IP'?'#a8bba3':'#b6adcb');if(m.type==='IP'){this.box(m.x,m.y,1,38,49,7,'#a6b29e');this.box(m.x,m.y-12,8,33,19,25,color);this.box(m.x,m.y+14,8,33,15,17,color);this.box(m.x,m.y,17,25,13,7,'#738471');}else{this.box(m.x,m.y,2,91,18,19,color);this.box(m.x,m.y,22,80,14,3,color);}this.text(m.type==='IP'?String(m.number).padStart(2,'0'):'UV '+m.number,m.x,m.y,m.type==='IP'?41:34,10,m.busy?'#293c31':'#61705f');}
+if(this.equipment?.showBay()||[...specs.values()].some(spec=>spec.availableFrom!==undefined)){
+ for(const [x,y] of L.injection.slice(40).map(m=>[m.x,m.y])){
+  this.box(x,y,1,47,52,1,'#cedecb');
+ }
+ this.text('증설 구역',443,252,1,10,'#4c6a52');
+}
+const machines=[...L.injection.map((m,i)=>({ ...m,index:i,type:'IP',busy:ipBusy.get(i),changing:changing.has(i),spec:specs.get(i) })).filter(m=>m.spec),...L.uv.map((m,i)=>({...m,type:'UV',busy:uvBusy.get(i)}))].sort((a,b)=>(a.x*Math.sin(this.yaw)+a.y*Math.cos(this.yaw))-(b.x*Math.sin(this.yaw)+b.y*Math.cos(this.yaw)));
+this.presses=machines.filter(m=>m.type==='IP');
+for(const m of machines){const stopped=m.spec?.downFrom<=this.time&&this.time<m.spec?.downUntil;const planned=m.spec?.availableFrom>this.time;const color=stopped?'#d08475':planned?'#d0dcd1':m.changing?'#e7b24f':m.busy?lotColor(m.busy):(m.type==='IP'?(m.spec.availableFrom!==undefined?'#78aa91':'#a8bba3'):'#b6adcb');if(m.type==='IP'){this.box(m.x,m.y,1,38,49,7,'#a6b29e');this.box(m.x,m.y-12,8,33,19,25,color);this.box(m.x,m.y+14,8,33,15,17,color);this.box(m.x,m.y,17,25,13,7,'#738471');}else{this.box(m.x,m.y,2,91,18,19,color);this.box(m.x,m.y,22,80,14,3,color);}this.text(m.type==='IP'?String(m.number).padStart(2,'0'):'UV '+m.number,m.x,m.y,m.type==='IP'?41:34,10,m.busy?'#293c31':'#61705f');}
 // Market and finishing are a logical output area, not an invented counted machine.
 this.box(300,153,0,165,180,2,'#e8dfc8');this.text('MARKET',300,130,4,13,'#776d53');this.text('검사 / 출하 준비',300,165,4,11,'#776d53');
 if(!this.result)return;
