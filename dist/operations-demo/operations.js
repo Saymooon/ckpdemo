@@ -11,14 +11,6 @@ const Operations = (() => {
     minute: '2-digit', hourCycle: 'h23'
   }).format(value);
   const stamp = value => FlowModel.stamp(value);
-  const usable = result => result.orders.every(order => order.onTime);
-  const onTime = result => result.orders.filter(order => order.onTime).length + '/' + result.orders.length + '건';
-  const duration = hours => {
-    const minutes = Math.round(hours * 60);
-    const abs = Math.abs(minutes);
-    return (abs >= 60 ? Math.floor(abs / 60) + '시간 ' : '') + (abs % 60) + '분';
-  };
-  const sequenceText = rows => rows.map(order => order.id.replace('order-', '')).join(' → ');
   const weekAll = (start = 0, minutes = 1440) =>
     Array.from({ length: 7 }, () => ({ start, minutes }));
   const defaults = () => ({
@@ -28,7 +20,6 @@ const Operations = (() => {
   let scenario = 'sequence', settings = defaults(), draft, selected, get, apply, scene;
   let equipmentDrag;
   const saved = new Map();
-  const frame = () => new Promise(resolve => setTimeout(resolve, 0));
 
   // Scenario machines use logical positions beside the reference layout.
   const ip = FlowLayout.injection;
@@ -63,39 +54,7 @@ const Operations = (() => {
     renderEquipmentDock();
   }
 
-  function buttons(labels, cells) {
-    const table = document.createElement('table');
-    table.className = 'ops-result-table';
-    const header = table.createTHead().insertRow();
-    labels.forEach(label => {
-      const th = document.createElement('th');
-      th.scope = 'col';
-      th.textContent = label;
-      header.append(th);
-    });
-    const body = table.createTBody();
-    cells.forEach(row => {
-      const tr = body.insertRow();
-      row.forEach(value => {
-        const td = tr.insertCell();
-        if (value instanceof Node) td.append(value);
-        else td.textContent = value;
-      });
-    });
-    const scroll = document.createElement('div');
-    scroll.className = 'ops-table-scroll';
-    scroll.append(table);
-    $('scenario-result').replaceChildren(scroll);
-  }
-  function applyButton(action, label = '적용') {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = label;
-    btn.onclick = action;
-    return btn;
-  }
   function clearResults() {
-    $('scenario-result').replaceChildren();
     $('scenario-status').textContent = '';
   }
   function setResult(message) {
@@ -128,7 +87,7 @@ const Operations = (() => {
 
   const machineLabel = index => 'IP ' + String(index + 1).padStart(2, '0');
   function canDragMachine(index) {
-    return !running && (index < BASE_COUNT ? scenario === 'availability' : scenario === 'investment');
+    return index < BASE_COUNT ? scenario === 'availability' : scenario === 'investment';
   }
   function renderEquipmentDock() {
     if (!scene) return;
@@ -338,73 +297,6 @@ const Operations = (() => {
     }
   }
 
-  function* permutations(rows, prefix = []) {
-    if (!rows.length) yield prefix;
-    else for (let i = 0; i < rows.length; i++) {
-      yield* permutations(rows.filter((_, j) => i !== j), [...prefix, rows[i]]);
-    }
-  }
-
-  async function searchOrders() {
-    const { rows, config: base } = get();
-    const first = rows.find(row => row.id === $('priority-order').value);
-    const current = simulate(rows, base);
-    const candidates = [];
-    let count = 0;
-    for (const tail of permutations(rows.filter(row => row !== first))) {
-      const result = simulate([first, ...tail], base);
-      if (usable(result) && result.end < current.end - 1) candidates.push(result);
-      if (++count % 12 === 0) {
-        setResult(count + '개 순서 비교 중');
-        await frame();
-      }
-    }
-    candidates.sort((a, b) => a.end - b.end);
-    setResult(candidates.length ? '현재 계획보다 빠른 납기 준수안 · 최대 3개' : '현재 계획보다 빠른 납기 준수안이 없습니다.');
-    if (candidates.length) buttons(['순서', '완료', '단축', ''], candidates.slice(0, 3).map(result => [
-      sequenceText(result.plan), date(result.end), duration((current.end - result.end) / FlowModel.H),
-      applyButton(() => show(settings, result.plan))
-    ]));
-  }
-  function minimumPack() {
-    const { rows, config: base } = get();
-    const at = rate => simulate(rows, { ...base, packRate: rate });
-    let low = 1, high = 50000;
-    if (!usable(at(high))) {
-      setResult('현재 순서에서는 출하 처리량만 늘려 모든 납기를 지킬 수 없습니다.');
-      return;
-    }
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (usable(at(middle))) high = middle;
-      else low = middle + 1;
-    }
-    const rates = [...new Set([Math.max(1, low - 1), low])];
-    buttons(['출하 처리량', '납기 준수', ''], rates.map(rate => [
-      rate.toLocaleString('ko-KR') + '족/h', onTime(at(rate)),
-      applyButton(() => show(settings, rows, { packRate: rate }))
-    ]));
-    setResult('이 순서의 최소 검사·출하 처리량은 ' + low.toLocaleString('ko-KR') + '족/h입니다.');
-  }
-  let running = false;
-  async function run(action) {
-    if (running) return;
-    running = true;
-    const controls = [...document.querySelectorAll('.ops-controls button, .ops-controls select')];
-    controls.forEach(element => { element.disabled = true; });
-    clearResults();
-    setResult('계산 중…');
-    try {
-      await frame();
-      await action();
-    } catch (error) {
-      setResult(error.message);
-    } finally {
-      running = false;
-      controls.forEach(element => { element.disabled = false; });
-    }
-  }
-
   function init(api) {
     ({ get, apply, scene } = api);
     scene.equipment = {
@@ -423,10 +315,11 @@ const Operations = (() => {
     $('priority-order').value = 'order-5';
     $('scenario-tabs').onclick = event => {
       const target = event.target.closest('[data-scenario]')?.dataset.scenario;
-      if (!target || target === scenario || running) return;
+      if (!target || target === scenario) return;
       const { rows, config: current } = get();
       saved.set(scenario, { settings, rows, waitHours: current.waitHours, packRate: current.packRate });
       scenario = target;
+      $('advanced-conditions').hidden = target === 'sequence';
       const previous = saved.get(target);
       settings = previous?.settings || defaults();
       for (const btn of $('scenario-tabs').children) btn.setAttribute('aria-pressed', btn.dataset.scenario === target);
@@ -441,8 +334,6 @@ const Operations = (() => {
       clearResults();
       show(settings, [first, ...rows.filter(row => row !== first)]);
     };
-    $('search-orders').onclick = () => run(searchOrders);
-    $('find-pack').onclick = () => run(minimumPack);
     $('edit-shifts').onclick = () => openDialog('week');
     $('edit-machines').onclick = $('investment-machines').onclick = () => openDialog('equipment');
     $('close-operations').onclick = () => $('operations-dialog').close();
