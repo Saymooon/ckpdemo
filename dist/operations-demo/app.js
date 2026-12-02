@@ -75,7 +75,6 @@ $('#model-tag-extra')?.remove();scene.set(result,now)}
 function tick(t){if(!playing)return;if(last)now=Math.min(result.end,now+(t-last)/1000*+$('#speed').value*M.H);last=t;render();if(now>=result.end){pause();return}raf=requestAnimationFrame(tick)}
 $('#play').onclick=()=>{if(playing){pause();return}if(now>=result.end)now=result.start;playing=true;last=0;$('#play').textContent='Ⅱ';$('#play').setAttribute('aria-label','일시 정지');raf=requestAnimationFrame(tick)};$('#restart').onclick=()=>{pause();now=result.start;render()};$('#timeline').oninput=()=>{pause();now=result.start+(result.end-result.start)*+$('#timeline').value/1000;render()};$('#finish').onclick=()=>{pause();now=result.end;render()};
 for(const id of ['wait','packRate'])$('#'+id).addEventListener('change',()=>{Operations.clearResults();compute()});
-function sequence(kind){const rows=structuredClone(inputPlan);if(kind==='edd')rows.sort((a,b)=>M.stamp(a.due)-M.stamp(b.due));if(kind==='spt')rows.sort((a,b)=>a.qty-b.qty);if(kind==='reverse')rows.reverse();return rows;}
 $("#base").onclick=()=>Operations.reset();
 
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.matches('input,button,select,textarea')&&!document.querySelector('dialog[open]')){e.preventDefault();$('#play').click()}});

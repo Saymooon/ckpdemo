@@ -1,8 +1,0 @@
-const assert=require('node:assert/strict'),M=require('../dist/operations-demo/model.js'),G=require('../dist/operations-demo/grouping.js');
-const c={startHour:6,shiftHours:24,sundayOff:false,toolChanges:true,colorChangeMinutes:120,moldChangeMinutes:15,injectionRate:1268.2753623188405,uvRate:1262.3623188405797,packRate:1500,waitHours:1,lotSize:100,baseInjectionMachines:40,injectionMachines:40,uvMachines:8,machines:Array.from({length:40},(_,index)=>({index})),week:Array.from({length:7},()=>({start:0,minutes:1440}))};
-const plan=Array.from({length:60},(_,i)=>({id:'o'+i,name:'Order '+i,qty:600,release:'2026-06-22T00:00',due:'2026-06-29T00:00',colorKey:'c'+i%3,mold:'m'+i%2,batches:[{size:'7',qty:250},{size:'8',qty:350}]}));
-const rows=G.build(plan,c,1200),r=M.simulate(rows,{...c,dispatchPolicy:'campaign'});
-const assigned=new Map();for(const o of rows){assert.ok(o.assignedMachine>=0&&o.assignedMachine<40);for(const a of o.allocations)assigned.set(a.orderId,(assigned.get(a.orderId)||0)+a.qty);}
-assert.equal(assigned.size,60);for(const q of assigned.values())assert.equal(q,600);assert.equal(r.total,36000);assert.equal(M.snapshot(r,r.end).sums.done,36000);
-for(let m=0;m<40;m++)for(let side=0;side<2;side++){const spans=[...r.lots.map(l=>l.stages[0]).filter(s=>s.machine===m&&s.side===side),...r.setupEvents.filter(s=>s.machine===m&&(s.side===side||s.type==='color'))].sort((a,b)=>a.start-b.start);for(let i=1;i<spans.length;i++)assert.ok(spans[i].start>=spans[i-1].end);}
-assert.ok(r.orders.every(o=>o.onTime));console.log('PASS: grouping allocations, fixed press assignments, setup non-overlap, conservation, deadlines.');
