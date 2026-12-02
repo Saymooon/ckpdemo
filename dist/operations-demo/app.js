@@ -53,13 +53,17 @@ function buildOrderPage(){
 function compute(){try{const next=M.simulate(plan,config());pause();result=next;now=result.start;$('#verdict').dataset.phase='';$('#rates').textContent=`관측 평균 처리량 / h · IP ${fmt(result.config.injectionRate)} · UV ${fmt(result.config.uvRate)} · 출하 준비 ${fmt(result.config.packRate)} (계획 수량단위) · 동일속도 환산: IP 1대 ${(result.config.injectionRate/40).toFixed(1)}/h, UV 1대 ${(result.config.uvRate/8).toFixed(1)}/h`;
 orderPage=0;buildLegend();buildOrderPage();render();return true}catch(e){pause();$('#verdict').className='result late';$('#verdict').textContent='입력값 확인: '+e.message;toast('입력을 수정하면 다시 계산합니다.');return false}}
 function revealResult(){
- const finished=now>=result.end,phase=finished?'finished':now<=result.start?'ready':'running',verdict=$('#verdict');
+ const finished=now>=result.end,phase=finished?'finished':now<=result.start?'ready':'running';
+ const verdict=$('#verdict');
  if(verdict.dataset.phase!==phase){
-  verdict.dataset.phase=phase;verdict.replaceChildren();const late=result.orders.filter(o=>!o.onTime).length;
-  verdict.className='result'+(late?' late':'');
-  verdict.append(document.createTextNode(late?`예상 ${late}개 작업 납기 초과`:'모든 작업 납기 준수 예상'));
-  const detail=document.createElement('small');detail.textContent=`예상 완료 ${date(result.end)} · ${dispatchPolicy==='campaign'?'설비별 묶음 배정':'파일 순서·기존 배정'} · `+(finished?'재생 완료':phase==='ready'?'계산 완료 / 재생 대기':'과정 재생 중');verdict.append(detail);
-  $('.kpis').hidden=false;$('#ontime').textContent=`${result.orders.length-late} / ${result.orders.length}작업`;$('#maxlate').textContent=Math.max(...result.orders.map(o=>o.lateHours)).toFixed(1)+'h';
+  verdict.dataset.phase=phase;verdict.replaceChildren();
+  const late=result.orders.filter(o=>!o.onTime).length;
+  verdict.className='result'+(finished&&late?' late':finished?'':' pending');
+  verdict.append(document.createTextNode(finished?(late?`${late}건 납기 미준수`:'모든 주문 납기 준수'):phase==='ready'?'시뮬레이션 준비 완료':'시뮬레이션 진행 중'));
+
+  $('.kpis').hidden=!finished;
+  $('#ontime').textContent=finished?`${result.orders.length-late} / ${result.orders.length}건`:'';
+  $('#maxlate').textContent=finished?Math.max(...result.orders.map(o=>o.lateHours)).toFixed(1)+'h':'';
  }
 }
 function render(){revealResult();const s=M.snapshot(result,now),q=s.sums;$('#clock').textContent=date(now)+' KST';$('#progress').textContent=`완료 ${fmt(q.done)} / ${fmt(result.total)} · ${Math.round(q.done/result.total*100)}%`;$('#timeline').value=1000*(now-result.start)/(result.end-result.start||1);$('#buffer-wip').textContent=fmt(q.buffer);$('#uv-wip').textContent=fmt(q.uv);$('#uv-q').textContent='대기 '+fmt(q.uvQueue);$('#pack-wip').textContent=fmt(q.pack);$('#pack-q').textContent='대기 '+fmt(q.packQueue);s.done.forEach((n,i)=>{if(!visibleOrderIndices.has(i))return;$('#done-'+i).textContent=`생산 진행 ${fmt(n)} / ${fmt(plan[i].qty)} · ${Math.round(n/plan[i].qty*100)}%`;const o=result.orders[i],chart=$('#chart-'+i),start=+chart.dataset.start,axisEnd=+chart.dataset.axisEnd;const cursor=Math.min(now,o.end),late=cursor>o.dueTime;const done=now>=o.end,flag=$('#flag-'+i),end=$('#end-'+i);flag.textContent=done?(o.onTime?'납기 준수':'납기 미준수'):now<start?'투입 대기':late?'납기 초과':'생산 중';flag.className=late?'late':done?'ok':'';end.hidden=!done;end.textContent=done?'최종 완료 '+date(o.end):'';const bar=$('#bar-'+i);bar.style.width=100*Math.max(0,cursor-start)/(axisEnd-result.start)+'%';bar.classList.toggle('overdue',late);const margin=$('#margin-'+i);margin.className='date-margin '+(late?'late':'ok');margin.textContent=now>=o.end?'완료 · '+marginLabel(o):now<start?'투입 대기':late?'생산 중 · 납기 초과':'생산 중 · 납기 이내';chart.setAttribute('aria-label',margin.textContent+', 완료 수량 '+fmt(n)+' / '+fmt(o.qty)+', 납기 '+date(o.dueTime))});const isActive=(l,n)=>FlowCalendar.active(l.stages[n].segments,now);
