@@ -76,7 +76,7 @@ stopBadge(press, stopped) {
  ctx.restore();
 }
 progress(stage,t){let spent=0,total=0;for(const[a,b]of stage.segments){total+=b-a;spent+=Math.max(0,Math.min(t,b)-a)}return total?Math.max(0,Math.min(1,spent/total)):0}
-draw(){const cvs=this.canvas,ctx=this.ctx,r=cvs.getBoundingClientRect();if(!r.width)return;const dpr=Math.min(devicePixelRatio||1,2);if(cvs.width!==Math.round(r.width*dpr)||cvs.height!==Math.round(r.height*dpr)){cvs.width=Math.round(r.width*dpr);cvs.height=Math.round(r.height*dpr)}ctx.setTransform(dpr,0,0,dpr,0,0);this.w=r.width;this.h=r.height;this.scale=Math.min(r.width/1120,r.height/(this.top?1200:780))*this.zoom;ctx.clearRect(0,0,this.w,this.h);
+draw(){const cvs=this.canvas,ctx=this.ctx,r=cvs.getBoundingClientRect();if(!r.width)return;const dpr=Math.min(devicePixelRatio||1,2);if(cvs.width!==Math.round(r.width*dpr)||cvs.height!==Math.round(r.height*dpr)){cvs.width=Math.round(r.width*dpr);cvs.height=Math.round(r.height*dpr)}ctx.setTransform(dpr,0,0,dpr,0,0);this.w=r.width;this.h=r.height;const showExpansion=this.equipment?.showBay()||this.result?.config.machines.some(spec=>spec.availableFrom!==undefined);this.scale=Math.min(r.width/(showExpansion?1220:1120),r.height/(this.top?1200:780))*this.zoom;ctx.clearRect(0,0,this.w,this.h);
 const L=FlowLayout;this.box(0,0,-12,980,540,12,'#d9e2d3');
 // Rotated building A: two equipment banks and the central UV aisle.
 this.box(0,0,0,940,22,1,'#eef0de');
@@ -85,11 +85,10 @@ const ipBusy=new Map(),uvBusy=new Map();if(this.result)for(const l of this.resul
 const lotColor=l=>colors[(this.result.plan[l.order].colorIndex??l.order)%colors.length];
 const changing=new Set((this.result?.setupEvents||[]).filter(e=>FlowCalendar.active(e.segments,this.time)).map(e=>e.machine));
 const specs=new Map((this.result?.config.machines||[]).map(spec=>[spec.index,spec]));
-if(this.equipment?.showBay()||[...specs.values()].some(spec=>spec.availableFrom!==undefined)){
- for(const [x,y] of L.injection.slice(40).map(m=>[m.x,m.y])){
-  this.box(x,y,1,47,52,1,'#cedecb');
- }
- this.text('증설 구역',443,252,1,10,'#4c6a52');
+if(showExpansion){
+ this.box(456,0,-12,132,455,12,'#dce8dd');
+ for(const {x,y} of L.injection.filter(press=>press.expansion))this.box(x,y,1,47,52,1,'#b6cdb7');
+ this.text('증설 구역',456,238,1,10,'#4c6a52');
 }
 const machines=[...L.injection.map((m,i)=>({ ...m,index:i,type:'IP',busy:ipBusy.get(i),changing:changing.has(i),spec:specs.get(i) })).filter(m=>m.spec),...L.uv.map((m,i)=>({...m,type:'UV',busy:uvBusy.get(i)}))].sort((a,b)=>(a.x*Math.sin(this.yaw)+a.y*Math.cos(this.yaw))-(b.x*Math.sin(this.yaw)+b.y*Math.cos(this.yaw)));
 this.presses=machines.filter(m=>m.type==='IP');
@@ -119,9 +118,9 @@ const counters={};const items=[];
 for(const l of this.result.lots){const st=FlowModel.state(l,this.time);if(st==='unreleased')continue;
 // A held lot remains on its press in the schedule, without a moving production marker.
 if(st==='injection'&&(downMachines.has(l.stages[0].machine)||!FlowCalendar.active(l.stages[0].segments,this.time)))continue;
-const n=counters[st]||0;counters[st]=n+1;if(n>=(st==='injection'?40:st==='uv'?8:24))continue;let x,y,z=10;
+const n=counters[st]||0;counters[st]=n+1;if(n>=(st==='injection'?this.presses.length*2:st==='uv'?8:24))continue;let x,y,z=10;
 if(st==='injectionQueue'){x=-455+(n%3)*10;y=-90+Math.floor(n/3)*11;}
-if(st==='injection'){const m=L.injection[l.stages[0].machine],f=this.progress(l.stages[0],this.time);x=m.x;y=m.y-20+40*f;z=35;}
+if(st==='injection'){const m=L.injection[l.stages[0].machine],f=this.progress(l.stages[0],this.time);x=m.x+(l.stages[0].side===0?-8:8);y=m.y-20+40*f;z=35;}
 if(st==='uv'){const m=L.uv[l.stages[1].machine],f=this.progress(l.stages[1],this.time);x=m.x-38+76*f;y=m.y;z=29;}
 if(st==='buffer'){
  const a=L.injection[l.stages[0].machine],b=L.uv[l.stages[1].machine];

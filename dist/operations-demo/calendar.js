@@ -58,26 +58,11 @@
     return null;
   }
 
-  function laborHours(windows, start, end) {
-    let total = 0, overtime = 0;
-    for (const [from, to] of windows) {
-      const low = Math.max(from, start), high = Math.min(to, end);
-      if (low >= high) continue;
-      total += high - low;
-      for (let day = Math.floor((low + OFFSET) / DAY) * DAY - OFFSET; day < high; day += DAY) {
-        const span = Math.max(0, Math.min(high, day + DAY) - Math.max(low, day));
-        const regular = Math.max(0, Math.min(high, day + 22 * H) - Math.max(low, day + 6 * H));
-        overtime += span - regular;
-      }
-    }
-    return { total: total / H, overtime: overtime / H };
-  }
-
   function active(segments, t) {
     return segments.some(([from, to]) => from <= t && t < to);
   }
 
-  const api = { build, forMachine, schedule, laborHours, active };
+  const api = { build, forMachine, schedule, active };
   if (typeof module !== 'undefined') module.exports = api;
   else root.FlowCalendar = api;
 })(globalThis);

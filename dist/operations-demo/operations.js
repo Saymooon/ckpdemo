@@ -5,7 +5,7 @@ const Operations = (() => {
   const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
   const BASE_COUNT = FlowLayout.injection.length;
-  const CANDIDATE_COUNT = 3;
+  const CANDIDATE_COUNT = 10;
   const date = value => new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit',
     minute: '2-digit', hourCycle: 'h23'
@@ -24,7 +24,12 @@ const Operations = (() => {
   // Scenario machines use logical positions beside the reference layout.
   const ip = FlowLayout.injection;
   for (let offset = 0; offset < CANDIDATE_COUNT; offset++) {
-    ip.push({ number: BASE_COUNT + 1 + offset, x: 443, y: 75 + 65 * offset });
+    ip.push({
+      number: BASE_COUNT + 1 + offset,
+      x: 425 + Math.floor(offset / 5) * 62,
+      y: -180 + (offset % 5) * 90,
+      expansion: true
+    });
   }
   const machineSpec = (s, index) => {
     const spec = { index };
