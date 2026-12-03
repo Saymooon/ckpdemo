@@ -46,7 +46,7 @@ function buildOrderList(){
  });
 }
 function buildSourceContext(){
- const parents=result.customerOrders;
+ const parents=result.customerOrders;$('#customer-orders summary').textContent=`원본 주문별 결과 ${parents?.length||0}건`;
  $('#plan-context').textContent=parents?`${planMetadata.title||'불러온 수요'} · 원본 주문 ${parents.length}개 / 생산 작업 ${result.orders.length}개. ${planMetadata.note||''}`:`불러온 계획 · 생산 작업 ${result.orders.length}개`;
  const host=$('#customer-order-results');host.replaceChildren();
  if(parents)for(const p of parents){const row=document.createElement('p');row.textContent=`${p.id.replace('order-','')}. ${p.style} · PO ${p.po} · LOT ${p.lot} · 수량 ${fmt(p.qty)} — 납기 ${date(p.dueTime)} / 완료 ${date(p.end)} · ${p.onTime?'준수':'지연'}`;host.append(row);}
