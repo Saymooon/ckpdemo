@@ -1,7 +1,7 @@
 'use strict';
-const $=s=>document.querySelector(s),D=FLOW_DATA,M=FlowModel,scene=new FlowScene($('#scene'));const demoPlan=[0,1,2,4,5,3].map((sourceIndex,index)=>({...structuredClone(D.plan[sourceIndex]),sourceOrderId:D.plan[sourceIndex].id,id:'order-'+(index+1),colorIndex:index,release:'2026-05-31T00:00'}));let plan=structuredClone(demoPlan),inputPlan=structuredClone(demoPlan),result,now,playing=false,last=0,raf=0;
+const $=s=>document.querySelector(s),D=FLOW_DATA,M=FlowModel,scene=new FlowScene($('#scene'));const demoPlan=OPERATIONS_DEFAULT.plan;let plan=structuredClone(demoPlan),inputPlan=structuredClone(demoPlan),result,now,playing=false,last=0,raf=0;
 const fmt=n=>Math.round(n).toLocaleString('ko-KR'),date=n=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(n));
-let importedMode=null,dispatchPolicy=null;
+let planMetadata=OPERATIONS_DEFAULT,importedMode=null,dispatchPolicy=OPERATIONS_DEFAULT.dispatchPolicy;
 let visibleOrderIndices=new Set();
 const observed=D.observedRates,observedHours=observed.productionDays*observed.hoursPerDay;
 function config(){return{dispatchPolicy,moldInventoryMode:"unlimited",toolChanges:importedMode!=="capacity-lower-bound",colorChangeMinutes:D.setup.colorMinutes,moldChangeMinutes:D.setup.moldMinutes,startHour:6,shiftHours:24,sundayOff:false,injectionRate:observed.injectionQty/observedHours,uvRate:observed.uvQty/observedHours,packRate:+$('#packRate').value,waitHours:+$('#wait').value,lotSize:100,uvMachines:FlowLayout.uv.length,...Operations.config()};}
@@ -45,20 +45,26 @@ function buildOrderList(){
   const target=document.createElement('small');target.textContent=`납기 ${date(o.dueTime)} · 수량 ${fmt(o.qty)} · ${o.colorName||''}`;const end=document.createElement('small');end.id='end-'+i;end.hidden=true;const current=document.createElement('small');current.id='done-'+i;el.append(row,target,end,deadlineChart(o,i,axisEnd),current);host.append(el);
  });
 }
-function compute(){try{const next=M.simulate(plan,config());pause();result=next;now=result.start;$('#verdict').dataset.phase='';$('#rates').textContent=`관측 평균 처리량 / h · IP ${fmt(result.config.injectionRate)} · UV ${fmt(result.config.uvRate)} · 출하 준비 ${fmt(result.config.packRate)} (계획 수량단위) · 동일속도 환산: IP 1대 ${(result.config.injectionRate/40).toFixed(1)}/h, UV 1대 ${(result.config.uvRate/8).toFixed(1)}/h`;
+function buildSourceContext(){
+ const parents=result.customerOrders;
+ $('#plan-context').textContent=parents?`${planMetadata.title||'불러온 수요'} · 원본 주문 ${parents.length}개 / 생산 작업 ${result.orders.length}개. ${planMetadata.note||''}`:`불러온 계획 · 생산 작업 ${result.orders.length}개`;
+ const host=$('#customer-order-results');host.replaceChildren();
+ if(parents)for(const p of parents){const row=document.createElement('p');row.textContent=`${p.id.replace('order-','')}. ${p.style} · PO ${p.po} · LOT ${p.lot} · 수량 ${fmt(p.qty)} — 납기 ${date(p.dueTime)} / 완료 ${date(p.end)} · ${p.onTime?'준수':'지연'}`;host.append(row);}
+}
+function compute(){try{const next=M.simulate(plan,config());next.customerOrders=OrderTrace.summarize(next,planMetadata.sourceOrders);pause();result=next;now=result.start;buildSourceContext();$('#verdict').dataset.phase='';$('#rates').textContent=`관측 평균 처리량 / h · IP ${fmt(result.config.injectionRate)} · UV ${fmt(result.config.uvRate)} · 출하 준비 ${fmt(result.config.packRate)} (계획 수량단위) · 동일속도 환산: IP 1대 ${(result.config.injectionRate/40).toFixed(1)}/h, UV 1대 ${(result.config.uvRate/8).toFixed(1)}/h`;
 buildLegend();buildOrderList();render();return true}catch(e){pause();$('#verdict').className='result late';$('#verdict').textContent='입력값 확인: '+e.message;toast('입력을 수정하면 다시 계산합니다.');return false}}
 function revealResult(){
  const finished=now>=result.end,phase=finished?'finished':now<=result.start?'ready':'running';
  const verdict=$('#verdict');
  if(verdict.dataset.phase!==phase){
   verdict.dataset.phase=phase;verdict.replaceChildren();
-  const late=result.orders.filter(o=>!o.onTime).length;
+  const checked=result.customerOrders||result.orders,late=checked.filter(o=>!o.onTime).length;
   verdict.className='result'+(finished&&late?' late':finished?'':' pending');
   verdict.append(document.createTextNode(finished?(late?`${late}건 납기 미준수`:'모든 주문 납기 준수'):phase==='ready'?'시뮬레이션 준비 완료':'시뮬레이션 진행 중'));
 
-  $('.kpis').hidden=!finished;
-  $('#ontime').textContent=finished?`${result.orders.length-late} / ${result.orders.length}건`:'';
-  $('#maxlate').textContent=finished?Math.max(...result.orders.map(o=>o.lateHours)).toFixed(1)+'h':'';
+  $('.kpis').hidden=!finished;$('#customer-orders').hidden=!finished||!result.customerOrders;
+  $('#ontime').textContent=finished?`${checked.length-late} / ${checked.length}건`:'';
+  $('#maxlate').textContent=finished?Math.max(...checked.map(o=>o.lateHours)).toFixed(1)+'h':'';
  }
 }
 function render(){revealResult();const s=M.snapshot(result,now),q=s.sums;$('#clock').textContent=date(now)+' KST';$('#progress').textContent=`완료 ${fmt(q.done)} / ${fmt(result.total)} · ${Math.round(q.done/result.total*100)}%`;$('#timeline').value=1000*(now-result.start)/(result.end-result.start||1);$('#buffer-wip').textContent=fmt(q.buffer);$('#uv-wip').textContent=fmt(q.uv);$('#uv-q').textContent='대기 '+fmt(q.uvQueue);$('#pack-wip').textContent=fmt(q.pack);$('#pack-q').textContent='대기 '+fmt(q.packQueue);s.done.forEach((n,i)=>{if(!visibleOrderIndices.has(i))return;$('#done-'+i).textContent=`생산 진행 ${fmt(n)} / ${fmt(plan[i].qty)} · ${Math.round(n/plan[i].qty*100)}%`;const o=result.orders[i],chart=$('#chart-'+i),start=+chart.dataset.start,axisEnd=+chart.dataset.axisEnd;const cursor=Math.min(now,o.end),late=cursor>o.dueTime;const done=now>=o.end,flag=$('#flag-'+i),end=$('#end-'+i);flag.textContent=done?(o.onTime?'납기 준수':'납기 미준수'):now<start?'투입 대기':late?'납기 초과':'생산 중';flag.className=late?'late':done?'ok':'';end.hidden=!done;end.textContent=done?'최종 완료 '+date(o.end):'';const bar=$('#bar-'+i);bar.style.width=100*Math.max(0,cursor-start)/(axisEnd-result.start)+'%';bar.classList.toggle('overdue',late);const margin=$('#margin-'+i);margin.className='date-margin '+(late?'late':'ok');margin.textContent=now>=o.end?'완료 · '+marginLabel(o):now<start?'투입 대기':late?'생산 중 · 납기 초과':'생산 중 · 납기 이내';chart.setAttribute('aria-label',margin.textContent+', 완료 수량 '+fmt(n)+' / '+fmt(o.qty)+', 납기 '+date(o.dueTime))});const isActive=(l,n)=>FlowCalendar.active(l.stages[n].segments,now);
@@ -88,9 +94,9 @@ $('#planFile').onchange=async e=>{
   if(!['full','capacity-lower-bound'].includes(mode))throw Error('지원하지 않는 실행 모드입니다.');
   const policy=payload.dispatchPolicy==='campaign'?'campaign':null;
   const candidate={...config(),dispatchPolicy:policy,toolChanges:mode!=='capacity-lower-bound',waitHours:1,packRate:1500,injectionMachines:40,baseInjectionMachines:40,uvMachines:8,machines:Array.from({length:40},(_,index)=>({index})),week:Array.from({length:7},()=>({start:0,minutes:1440}))};
-  M.simulate(rows,candidate);
+  OrderTrace.summarize(M.simulate(rows,candidate),payload.sourceOrders);
   Operations.reset();
-  dispatchPolicy=policy;importedMode=mode;plan=structuredClone(rows);inputPlan=structuredClone(rows);
+  planMetadata=payload;dispatchPolicy=policy;importedMode=mode;plan=structuredClone(rows);inputPlan=structuredClone(rows);
   Operations.clearResults();
   $('.start-value').textContent=date(M.stamp(rows[0].release))+' KST';
   compute();
