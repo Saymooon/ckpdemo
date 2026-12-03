@@ -95,7 +95,7 @@ $('#planFile').onchange=async e=>{
   const policy=payload.dispatchPolicy==='campaign'?'campaign':null;
   const candidate={...config(),dispatchPolicy:policy,toolChanges:mode!=='capacity-lower-bound',waitHours:1,packRate:1500,injectionMachines:40,baseInjectionMachines:40,uvMachines:8,machines:Array.from({length:40},(_,index)=>({index})),week:Array.from({length:7},()=>({start:0,minutes:1440}))};
   OrderTrace.summarize(M.simulate(rows,candidate),payload.sourceOrders);
-  Operations.reset();
+  Operations.reset(rows);
   planMetadata=payload;dispatchPolicy=policy;importedMode=mode;plan=structuredClone(rows);inputPlan=structuredClone(rows);
   Operations.clearResults();
   $('.start-value').textContent=date(M.stamp(rows[0].release))+' KST';

@@ -13,10 +13,11 @@ const Operations = (() => {
   const stamp = value => FlowModel.stamp(value);
   const weekAll = (start = 0, minutes = 1440) =>
     Array.from({ length: 7 }, () => ({ start, minutes }));
-  const defaults = () => ({
-    week: weekAll(), down: [], added: [],
-    from: '2026-06-01T06:00', until: '2026-06-02T18:00', newFrom: '2026-06-01T06:00'
-  });
+  const defaults = (rows = window.OPERATIONS_DEFAULT.plan) => {
+    const from = rows.map(row => row.release).sort()[0];
+    const until = new Date(stamp(from) + (36 + 9) * 3600000).toISOString().slice(0,16);
+    return { week: weekAll(), down: [], added: [], from, until, newFrom: from };
+  };
   let scenario = 'sequence', settings = defaults(), draft, selected, get, apply, scene;
   let equipmentDrag;
   const saved = new Map();
@@ -312,7 +313,7 @@ const Operations = (() => {
       scenario = target;
       $('advanced-conditions').hidden = target === 'sequence';
       const previous = saved.get(target);
-      settings = previous?.settings || defaults();
+      settings = previous?.settings || defaults(get().initial);
       for (const btn of $('scenario-tabs').children) btn.setAttribute('aria-pressed', btn.dataset.scenario === target);
       for (const name of ['sequence', 'availability', 'investment']) $(name + '-controls').hidden = name !== target;
       clearResults();
@@ -354,8 +355,9 @@ const Operations = (() => {
     };
     summary();
   }
-  function reset() {
-    settings = defaults();
+  function reset(rows = get().initial) {
+    settings = defaults(rows);
+    saved.clear();
     clearResults();
     apply(get().initial, { waitHours: 1, packRate: 1500 });
     summary();
